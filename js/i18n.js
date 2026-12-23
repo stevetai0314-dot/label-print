@@ -23,7 +23,7 @@ const X = {
   last:['上次選這個','Lần trước chọn'],
   learned:['已記住：{0} → {1}','Đã nhớ: {0} → {1}'],
   nosug:['對不出建議的料號，請自己在下面找。','Không gợi ý được mã, hãy tự tìm bên dưới.'],
-  after:['這批印完還差 {0} r','In xong còn thiếu {0} r'],
+  after:['這批印完還有 {0} r 要印','In xong còn {0} r phải in'],
   equal:['這批印完剛好','In xong là vừa đủ'],
   over:['比入庫多 {0} r，請再看一次。照樣可以印。','Nhiều hơn phiếu nhập {0} r, hãy xem lại. Vẫn in được.'],
   newk:['清單裡沒有色號 {0}','Chưa có mã màu {0}'],

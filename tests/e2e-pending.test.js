@@ -5,15 +5,15 @@ test('待印清單', { timeout: 80000 }, async t => {
   try {
     p = await T.open(); await T.setup(p); await p.waitForSelector(row(K));
     await t.test('列出內銷 4 筆，可以搜尋', async () => {
-      A.equal(await n(), 4); A.equal(await txt(p, '#pc'), '4'); await val(p, '#pq', '50b tran'); A.equal(await n(), 1); await val(p, '#pq', '107m'); A.equal(await n(), 1); await val(p, '#pq', ''); A.equal(await n(), 4);
+      A.equal(await n(), 4); A.equal(await txt(p, '#pc'), '4'); A.match(await txt(p, row(K)), /10 × 3 ＋ 3 r/); A.match(await txt(p, row('2026-12-23 09:00:00#2')), /5 r/); A.doesNotMatch(await txt(p, '#pl'), /差/); await val(p, '#pq', '50b tran'); A.equal(await n(), 1); await val(p, '#pq', '107m'); A.equal(await n(), 1); await val(p, '#pq', ''); A.equal(await n(), 4);
     });
     await t.test('點一筆：全部帶入，料號不自動選', async () => {
       await click(p, row(K)); A.equal(await txt(p, '#so'), '1234'); A.equal(await txt(p, '#sl'), '27.5 yd'); A.deepEqual(await p.evaluate(() => ['qty', 'cnt', 'loose', 'part'].map(i => document.getElementById(i).value)), ['10', '3', '3', '']); A.match(await txt(p, '#print'), /還缺：規格/); A.match(await txt(p, '#from'), /Trần Văn/);
       A.equal(await p.evaluate(() => document.activeElement.dataset.sg), 'C0500B1NNN1'); await p.screenshot({ path: __dirname + '/out/pending.png' });
     });
     await t.test('先印 2 箱：差 13 r；再點只帶剩下的；印完消失', async () => {
-      await click(p, '[data-sg=C0500B1NNN1]'); A.equal(await txt(p, '#so'), '1234'); A.match(await txt(p, '#from'), /剛好/); await val(p, '#cnt', '2'); await val(p, '#loose', ''); A.match(await txt(p, '#from'), /還差 13 r/); await go(p);
-      A.equal(await p.$eval('#from', e => e.hidden), true); A.match(await p.$eval('#pl', e => e.textContent), /差 13 r/); await sync(); A.match(await p.$eval('#pl', e => e.textContent), /差 13 r/);
+      await click(p, '[data-sg=C0500B1NNN1]'); A.equal(await txt(p, '#so'), '1234'); A.match(await txt(p, '#from'), /剛好/); await val(p, '#cnt', '2'); await val(p, '#loose', ''); A.match(await txt(p, '#from'), /還有 13 r 要印/); await go(p);
+      A.equal(await p.$eval('#from', e => e.hidden), true); A.match(await txt(p, row(K)), /10 × 1 ＋ 3 r/); A.doesNotMatch(await txt(p, '#pl'), /差/); await sync(); A.match(await txt(p, row(K)), /10 × 1 ＋ 3 r/); A.doesNotMatch(await txt(p, '#pl'), /差/);
       await click(p, row(K)); await click(p, '[data-sg=C0500B1NNN1]'); A.match(await txt(p, '#print'), /列印 2 張/); await go(p); await sync(); A.equal(await n(), 3);
       A.deepEqual((await readSheets(p)).map(s => s.qr[0].split(';').slice(0, 7).join(';')), ['C0500B1NNN1;D000;1;27.5;1;10;K=1234', 'C0500B1NNN1;D000;1;27.5;1;3;K=1234']);
     });

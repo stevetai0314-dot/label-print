@@ -166,6 +166,8 @@
   const SHOW = 100, skipped = new Set(); // 按了「不用印」的留在畫面上，按錯可以復原
   const nice = c => FULL[c] || c, num = x => +x || 0;
   const rowQty = r => (num(r.per) * num(r.box) ? `${r.per} × ${r.box}` : '') + (num(r.rem) ? `${num(r.per) * num(r.box) ? ' ＋ ' : ''}${r.rem}` : '') + ' r';
+  // 清單上直接寫要印的數量，印掉一部分就寫剩下的
+  const todo = (z, r) => { const b = I.boxesFor(I.left(z), num(r.per), num(r.box)); return b.loose || b.cnt > 1 || b.qty == r.per ? { per: b.qty, box: b.cnt, rem: b.loose } : { rem: b.qty }; };
   const seenAt = k => k.slice(5, 16);
   function openRows() {
     return I.applyQueue(pend?.rows || [], queue).filter(r => skipped.has(r[0]) || (I.left(r) > 0 && !r[14]));
@@ -181,7 +183,7 @@
     $('#pm').textContent = m.join('　');
     setHtml($('#pl'), hit.slice(0, SHOW).map(z => {
       const r = I.obj(z), sk = skipped.has(r.key);
-      return `<div class="r ${link?.key == r.key ? 'on' : ''} ${sk ? 'sk' : ''}"><button class="go" data-p="${esc(r.key)}" ${sk ? 'disabled' : ''}><span class="big"><span>${esc(r.spec)}${r.type && r.type != 'NY' ? ' ' + esc(r.type) : ''}</span><span>${esc(nice(r.color))}</span></span>${esc(r.len)}　${esc(rowQty(r))}<span class="who">${esc(r.staff)}</span></button><small><span>${esc(seenAt(r.key))}　${esc(r.grade)}　<b class="d">${t('left')}${I.left(z)} r</b></span><button data-sk="${esc(r.key)}" ${sk ? 'data-un="1"' : ''}>${t(sk ? 'undoSkip' : 'skip')}</button></small></div>`;
+      return `<div class="r ${link?.key == r.key ? 'on' : ''} ${sk ? 'sk' : ''}"><button class="go" data-p="${esc(r.key)}" ${sk ? 'disabled' : ''}><span class="big"><span>${esc(r.spec)}${r.type && r.type != 'NY' ? ' ' + esc(r.type) : ''}</span><span>${esc(nice(r.color))}</span></span>${esc(r.len)}　${esc(rowQty(todo(z, r)))}<span class="who">${esc(r.staff)}</span></button><small><span>${esc(seenAt(r.key))}　${esc(r.grade)}</span><button data-sk="${esc(r.key)}" ${sk ? 'data-un="1"' : ''}>${t(sk ? 'undoSkip' : 'skip')}</button></small></div>`;
     }).join(''));
   }
   $('#pq').addEventListener('input', paintPending);
