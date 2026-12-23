@@ -39,6 +39,11 @@ test('待印清單', { timeout: 80000 }, async t => {
       await p.reload(); await p.waitForSelector('body[data-ready]'); await sync(); await click(p, row(k)); A.deepEqual(await first(), ['C0250AANNN1', true, '']);
       A.equal(T.gas.rows('列印紀錄2026').length, logs); A.equal(await p.evaluate(() => window.prints), 0); await click(p, '[data-ul]');
     });
+    await t.test('從入庫點進來，找料號不會出現無邊；自己印的還找得到', async () => {
+      const find = async () => { await p.focus('#part'); await val(p, '#part', '25 ATN'); return p.$$eval('#pp button', e => e.map(b => b.textContent.match(/C\d{4}\w{6}/)[0])); };
+      await click(p, row('2026-12-23 11:00:00#1')); const a = await find(); A.ok(a.includes('C0250AANNN1')); A.ok(!a.includes('C0250AANNNX'));
+      await click(p, '[data-ul]'); A.ok((await find()).includes('C0250AANNNX')); await click(p, '#clear');
+    });
     await t.test('斷網也能按不用印、可以復原', async () => {
       const k = '2026-12-23 11:00:00#1', b = `[data-sk="${k}"]`; T.ctl.down = true; await click(p, b); await p.waitForSelector(b + '[data-un]'); A.equal(await p.$eval('#from', e => e.hidden), true); await click(p, b); await p.waitForSelector(b + ':not([data-un])'); await click(p, b); await p.waitForSelector(b + '[data-un]');
       T.ctl.down = false; await sync(); A.ok(!T.gas.pend().pend.some(r => r[0] == k)); await p.reload(); await p.waitForSelector('body[data-ready]'); await sync(); A.equal(await p.$(row(k)), null);
