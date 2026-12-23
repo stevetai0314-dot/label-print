@@ -127,8 +127,10 @@
     paintDefects(); paintRecent(); paintPending(); live();
     if (!$('#tuner').hidden) paintTuner();
   }
+  // 內容沒變就不重畫。按下去的瞬間按鈕被換掉，那一下會沒作用
+  function setHtml(e, h) { if (e._h !== h) { e.innerHTML = h; e._h = h; } }
   function paintRecent() {
-    $('#rl').innerHTML = rec.map((r, i) => `<div class="r"><button class="go" data-rec="${i}"><span class="big"><span>${esc(spec(r.o.met))}</span><span>${esc(E.colorText(r.o))}</span></span>${esc(r.o.len)} ${UNIT[r.o.un]}　${esc(qtyLine(r.o))}</button><small><span>${esc(r.time.slice(5, 16))}　${r.count}${t('sheets')}${E.defects(r.o).length ? '　' + t('def') : ''}</span><button data-re="${i}">${t('again')}</button></small></div>`).join('');
+    setHtml($('#rl'), rec.map((r, i) => `<div class="r"><button class="go" data-rec="${i}"><span class="big"><span>${esc(spec(r.o.met))}</span><span>${esc(E.colorText(r.o))}</span></span>${esc(r.o.len)} ${UNIT[r.o.un]}　${esc(qtyLine(r.o))}</button><small><span>${esc(r.time.slice(5, 16))}　${r.count}${t('sheets')}${E.defects(r.o).length ? '　' + t('def') : ''}</span><button data-re="${i}">${t('again')}</button></small></div>`).join(''));
   }
   function load(o) {
     link = null; s = { ...blank(), ...structuredClone(o) }; delete s.inch;
@@ -147,7 +149,17 @@
     s.met = m; $('#part').value = spec(m); $('#pp').hidden = true;
     const c = [...new Set(combos(m).map(x => x[0]))];
     if (!link && !c.includes(s.color)) { s.color = c.length == 1 ? c[0] : ''; s.k = ''; $('#k').value = ''; }
-    setLen(); paint(); (s.color ? (s.color == 'D000' ? $('#k') : $('#qty')) : $('#colors button')).focus();
+    learn(m); setLen(); paint(); (s.color ? (s.color == 'D000' ? $('#k') : $('#qty')) : $('#colors button')).focus();
+  }
+  // 從入庫點進來選了料號就記住，不用印。Google 端還是舊版時（沒有 learn）先不記
+  const learnedFor = k => (lists?.learn || []).find(x => x[0] == k)?.[1];
+  const putLearn = (l, k, m) => [...l.filter(x => x[0] != k), [k, m]];
+  async function learn(m) {
+    if (!link || !lists?.learn) return;
+    const k = I.specKey(link); if (learnedFor(k) == m) return;
+    lists.learn = putLearn(lists.learn, k, m); link.last = m; if (!link.sug.includes(m)) link.sug = [m, ...link.sug];
+    toast(t('learned', k, spec(m)));
+    await db.enqueue({ type: 'learn', key: k, met: m, time: stamp() }); await db.set('lists', lists); await refresh(); sync();
   }
 
   /* ---------- 待印（內銷倉的入庫紀錄） ---------- */
@@ -167,10 +179,10 @@
     $('#pc').textContent = pend?.rows ? all.filter(r => !skipped.has(r[0])).length : '';
     const m = [!pend ? '' : pend.old ? t('pold') : pend.err ? t('perr') + pend.err : !pend.rows ? t('pno') : !all.length ? t('pnone') : !hit.length ? t('none2') : hit.length > SHOW ? t('pcap', SHOW, hit.length) : '', pend?.more ? t('pmore') : '', pend?.at ? t('pat') + pend.at.slice(11, 16) : ''].filter(Boolean);
     $('#pm').textContent = m.join('　');
-    $('#pl').innerHTML = hit.slice(0, SHOW).map(z => {
+    setHtml($('#pl'), hit.slice(0, SHOW).map(z => {
       const r = I.obj(z), sk = skipped.has(r.key);
       return `<div class="r ${link?.key == r.key ? 'on' : ''} ${sk ? 'sk' : ''}"><button class="go" data-p="${esc(r.key)}" ${sk ? 'disabled' : ''}><span class="big"><span>${esc(r.spec)}${r.type && r.type != 'NY' ? ' ' + esc(r.type) : ''}</span><span>${esc(nice(r.color))}</span></span>${esc(r.len)}　${esc(rowQty(r))}<span class="who">${esc(r.staff)}</span></button><small><span>${esc(seenAt(r.key))}　${esc(r.grade)}　<b class="d">${t('left')}${I.left(z)} r</b></span><button data-sk="${esc(r.key)}" ${sk ? 'data-un="1"' : ''}>${t(sk ? 'undoSkip' : 'skip')}</button></small></div>`;
-    }).join('');
+    }).join(''));
   }
   $('#pq').addEventListener('input', paintPending);
   function fromIntake(key) {
@@ -179,6 +191,8 @@
     const df = blank().df; if (why) df[0] = [why, ''];
     load({ ...blank(), color: c.color, k: c.k, ...l, cls: I.GRADE[r.grade] || '', ...I.boxesFor(I.left(z), num(r.per), num(r.box)), df });
     link = { ...r, left: I.left(z), c, l, sug: I.suggest({ ...r, color: c.color, special: c.color == 'D000' }, IDX.map(x => ({ m: x.m, combos: P[x.m].combos }))) };
+    link.last = learnedFor(I.specKey(r)); if (!P[link.last]) link.last = ''; // 停用的料號不建議
+    if (link.last) link.sug = [link.last, ...link.sug.filter(m => m != link.last)];
     if (c.isNew) $('#k').value = r.color;
     paint(); $('#form').scrollTop = 0; ($('#from [data-sg]') || $('#part')).focus();
   }
@@ -187,7 +201,7 @@
     const now = isInt(s.qty) && s.un != 4 ? I.rolls({ o: { ...s, loose: isInt(s.loose) ? s.loose : '' } }) : 0, d = link.left - now;
     const diff = s.color != link.c.color || (!link.c.isNew && s.k != link.c.k) || (link.l.len && (+s.len != +link.l.len || s.un != link.l.un));
     const h = `<div class="hd"><div><b>${t('fromh')} ${esc(seenAt(link.key))}</b>　${esc([link.spec, link.type, nice(link.color), link.grade, link.len].join('　'))}　${esc(rowQty(link))}<div class="n" style="margin:0">${esc([link.staff, link.note, link.reason && t('reason') + link.reason].filter(Boolean).join('　｜　'))}</div></div><button class="s" data-ul>${t('unlink')}</button></div>
-      <div class="n">${t(link.sug.length ? 'sug' : 'nosug')}</div>${link.sug.length ? `<div class="ch">${link.sug.map(m => `<button data-sg="${m}" class="${s.met == m ? 'on' : ''}"><b>${esc(spec(m))}</b><small>${m}　${desc(m)}</small></button>`).join('')}</div>` : ''}
+      <div class="n">${t(link.sug.length ? 'sug' : 'nosug')}</div>${link.sug.length ? `<div class="ch">${link.sug.map(m => `<button data-sg="${m}" class="${s.met == m ? 'on' : ''}"><b>${esc(spec(m))}</b>${m == link.last ? `<small><b>${t('last')}</b></small>` : ''}<small>${m}　${desc(m)}</small></button>`).join('')}</div>` : ''}
       ${link.c.isNew && !s.k && s.color == 'D000' ? `<div class="n warn">${t('newk', esc(link.color))} <button class="s" data-nk="${esc(link.color)}">${t('add')}${esc(link.color)}</button></div>` : ''}${diff ? `<div class="n warn">${t('diff')}</div>` : ''}${now ? `<div class="n ${d < 0 ? 'warn' : d ? '' : 'good'}">${d < 0 ? t('over', -d) : d ? t('after', d) : t('equal')}</div>` : ''}`;
     if (b.dataset.h != h) { const f = document.activeElement?.dataset?.sg; b.innerHTML = h; b.dataset.h = h; if (f) b.querySelector(`[data-sg="${f}"]`)?.focus(); }
   }
@@ -354,7 +368,8 @@
   async function saveLists(l) {
     const add = (await db.pending()).filter(q => q.type == 'color' && !l.colors.some(c => nrm(c[0]) == nrm(q.k))).map(q => [q.k, '特殊色', 0]);
     if (!l.parts.length) return false; // 讀到空清單就沿用舊的
-    lists = { ...l, colors: [...l.colors, ...add] }; await db.set('lists', lists); useLists(lists); return true;
+    const mine = (await db.pending()).filter(q => q.type == 'learn');
+    lists = { ...l, colors: [...l.colors, ...add], ...(l.learn && { learn: mine.reduce((a, q) => putLearn(a, q.key, q.met), l.learn) }) }; await db.set('lists', lists); useLists(lists); return true;
   }
   let busy = false, again = false, lastPull = 0;
   async function sync(pull) {

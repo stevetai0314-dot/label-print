@@ -55,5 +55,10 @@ test('新色號不重複、停用的不給', () => {
   A.equal(g.rows('顏色').filter(r => /NEW|55/i.test(r[0])).length, 3);
   const l = g.get('CZ').lists; A.ok(l.colors.some(x => x[0] == 'NEW-1')); A.ok(!l.colors.some(x => x[0] == 'OLD-1')); A.ok(!l.parts.some(x => x[0] == 'C0300A1NNN1')); A.ok(l.colors.some(x => x[0] == '0123'));
 });
+test('記住入庫寫法的料號：同一種寫法只留最後一次，重傳舊的不會蓋掉', () => {
+  const g = fake(seed), l = (id, met, time) => ({ id, type: 'learn', key: 'TN 305B-E', met, time });
+  post(g, [l('l1', 'C0250AANNN1', '2026-12-23 10:00:00')]); post(g, [l('l2', 'C0500B1NNN1', '2026-12-23 11:00:00')]); post(g, [l('l1', 'C0250AANNN1', '2026-12-23 10:00:00')]);
+  A.deepEqual(g.get('CZ').lists.learn, [['TN 305B-E', 'C0500B1NNN1']]); A.equal(g.rows('學過料號').length, 1); A.equal(g.rows('列印紀錄2026').length, 0);
+});
 test('新組合只記一次', () => { const g = fake(seed), n = g.rows('印過組合').length; post(g, [item(1), item(2, { cls: '3' }), item(3, { cls: '3' })]); A.equal(g.rows('印過組合').length, n + 1); });
 test('壞資料回錯誤', () => { const g = fake(seed); A.equal(g.post('{').ok, false); A.equal(post(g, [], { machine: '=1' }).ok, false); A.equal(post(g, Array(101).fill(item(1))).ok, false); });

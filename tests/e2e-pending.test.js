@@ -18,6 +18,10 @@ test('待印清單', { timeout: 80000 }, async t => {
       A.deepEqual((await readSheets(p)).map(s => s.qr[0].split(';').slice(0, 7).join(';')), ['C0500B1NNN1;D000;1;27.5;1;10;K=1234', 'C0500B1NNN1;D000;1;27.5;1;3;K=1234']);
     });
     await t.test('印完再印別的，不會扣到入庫', async () => { await val(p, '#qty', '7'); await go(p); await T.synced(p); A.equal(T.gas.rows('列印紀錄2026').at(-1)[22] || '', ''); });
+    await t.test('同步後內容沒變就不重畫，按到一半不會落空', async () => {
+      await p.evaluate(() => { window.keep = [...document.querySelectorAll('#pl button, #rl button')]; }); await sync(); await sync(); await new Promise(r => setTimeout(r, 300));
+      A.ok(await p.evaluate(() => window.keep.length > 4 && window.keep.every(b => b.isConnected)));
+    });
     await t.test('有瑕疵、只有餘數：一箱 5 r', async () => {
       await click(p, row('2026-12-23 09:00:00#2')); await click(p, '[data-sg=C0250AANNN1]'); A.match(await txt(p, '#print'), /列印 1 張/); await go(p); const [s] = await readSheets(p); A.match(s.qr[0], /^C0250AANNN1;A170;3;27\.5;1;5;1;;;AAA01;5;CZ/);
     });
@@ -26,6 +30,15 @@ test('待印清單', { timeout: 80000 }, async t => {
       await val(p, '#qty', '9'); A.match(await txt(p, '#from'), /多 7 r/); await click(p, '[data-color=A170]'); A.match(await txt(p, '#from'), /不一樣/); await click(p, '[data-ul]'); A.equal(await p.$eval('#from', e => e.hidden), true);
     });
     await t.test('對不出料號會說', async () => { await click(p, row('2026-12-23 11:00:00#1')); A.match(await txt(p, '#from'), /對不出/); A.equal(await txt(p, '#sl'), '73 M'); });
+    await t.test('點選料號就記住，不用印；下次排第一個，但不自動選', async () => {
+      const k = '2026-12-23 11:00:00#1', logs = T.gas.rows('列印紀錄2026').length;
+      T.ctl.down = true; await click(p, row(k)); await T.part(p, 'C0250AANNN1'); await p.waitForFunction(() => /已記住/.test(document.querySelector('#toast').textContent));
+      await click(p, '[data-ul]'); await click(p, row(k)); const first = () => p.evaluate(() => { const b = document.querySelector('#from [data-sg]'); return [b?.dataset.sg, /上次選/.test(b?.textContent), document.querySelector('#part').value]; });
+      A.deepEqual(await first(), ['C0250AANNN1', true, '']);
+      T.ctl.down = false; await sync(); A.deepEqual(T.gas.rows('學過料號').filter(r => r[0] == 'NY 107MT').map(r => r[1]), ['C0250AANNN1']);
+      await p.reload(); await p.waitForSelector('body[data-ready]'); await sync(); await click(p, row(k)); A.deepEqual(await first(), ['C0250AANNN1', true, '']);
+      A.equal(T.gas.rows('列印紀錄2026').length, logs); A.equal(await p.evaluate(() => window.prints), 0); await click(p, '[data-ul]');
+    });
     await t.test('斷網也能按不用印、可以復原', async () => {
       const k = '2026-12-23 11:00:00#1', b = `[data-sk="${k}"]`; T.ctl.down = true; await click(p, b); await p.waitForSelector(b + '[data-un]'); A.equal(await p.$eval('#from', e => e.hidden), true); await click(p, b); await p.waitForSelector(b + ':not([data-un])'); await click(p, b); await p.waitForSelector(b + '[data-un]');
       T.ctl.down = false; await sync(); A.ok(!T.gas.pend().pend.some(r => r[0] == k)); await p.reload(); await p.waitForSelector('body[data-ready]'); await sync(); A.equal(await p.$(row(k)), null);

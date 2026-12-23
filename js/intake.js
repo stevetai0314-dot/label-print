@@ -71,7 +71,9 @@
       return z;
     });
   }
+  // 同一種入庫寫法的名字，例如 TN 305B-E
+  const specKey = r => (String(r.type || '').trim() + ' ' + String(r.spec || '').replace(/\s/g, '')).toUpperCase().trim();
   const left = r => (+r[F.total] || 0) - (+r[F.printed] || 0);
-  const api = { obj, parseLen, parseReason, boxesFor, parseColor, suggest, applyQueue, rolls, left, GRADE };
+  const api = { obj, specKey, parseLen, parseReason, boxesFor, parseColor, suggest, applyQueue, rolls, left, GRADE };
   if (typeof module == 'object' && module.exports) module.exports = api; else root.Intake = api;
 })(typeof self != 'undefined' ? self : this);

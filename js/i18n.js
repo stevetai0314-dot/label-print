@@ -20,6 +20,8 @@ const X = {
   fromh:['入庫紀錄','Phiếu nhập'],
   unlink:['不要帶入','Bỏ liên kết'],
   sug:['可能的料號，跟需求人確認後再點：','Mã có thể đúng, xác nhận với người yêu cầu rồi bấm:'],
+  last:['上次選這個','Lần trước chọn'],
+  learned:['已記住：{0} → {1}','Đã nhớ: {0} → {1}'],
   nosug:['對不出建議的料號，請自己在下面找。','Không gợi ý được mã, hãy tự tìm bên dưới.'],
   after:['這批印完還差 {0} r','In xong còn thiếu {0} r'],
   equal:['這批印完剛好','In xong là vừa đủ'],

@@ -11,7 +11,8 @@ const TABS = {
   瑕疵: ['代碼', '中文', '越南文', '停用'],
   機台: ['機台', '最後號碼', '裝置', '最後連線'],
   設定: ['項目', '內容'],
-  入庫已印: ['編號', '入庫編號', '數量', '種類', '時間']
+  入庫已印: ['編號', '入庫編號', '數量', '種類', '時間'],
+  學過料號: ['入庫寫法', '料號', '時間', '機台']
 };
 const LOG_HEAD = ['編號', '時間', '種類', '機台', '料號', '標籤規格', '顏色', '色號', '品質', '卷長', '單位', '每箱數量', '箱數', '零頭', '備註', '瑕疵', '張數', '唯一碼起', '唯一碼訖', '說明', '裝置', '收到時間', '入庫編號'];
 const INTAKE_TAB = '入庫紀錄', INTAKE_CUSTOMER = 'Nhập kho', INTAKE_ROWS = 3000; // 只列內銷倉
@@ -64,7 +65,8 @@ function doGet(e) {
         faces: rows_(ss, '面別'),
         colors: rows_(ss, '顏色').filter(on(5)).map(function (r) { return [r[0], r[1], r[2] ? 1 : 0]; }),
         lens: rows_(ss, '卷長'),
-        defects: rows_(ss, '瑕疵').filter(on(3)).map(function (r) { return r.slice(0, 3); })
+        defects: rows_(ss, '瑕疵').filter(on(3)).map(function (r) { return r.slice(0, 3); }),
+        learn: rows_(ss, '學過料號').map(function (r) { return r.slice(0, 2); })
       }
     };
   });
@@ -133,8 +135,9 @@ function doPost(e) {
     try {
       const ss = SpreadsheetApp.getActiveSpreadsheet();
       saveDone_(ss, items.filter(function (x) { return x.src; }));
-      saveLogs_(ss, items.filter(function (x) { return ['color', 'skip', 'unskip'].indexOf(x.type) < 0; }));
+      saveLogs_(ss, items.filter(function (x) { return ['color', 'skip', 'unskip', 'learn'].indexOf(x.type) < 0; }));
       saveColors_(ss, items.filter(function (x) { return x.type === 'color'; }));
+      saveLearn_(ss, items.filter(function (x) { return x.type === 'learn' && x.key && x.met; }));
       const conflict = touchMachine_(ss, b);
       SpreadsheetApp.flush();
       return { ok: true, saved: items.map(function (x) { return x.id; }), conflict: conflict };
@@ -188,6 +191,22 @@ function saveColors_(ss, items) {
     if (!key_(x.k) || have[key_(x.k)]) return;
     have[key_(x.k)] = true;
     out.push([x.k, '特殊色', '', x.who, x.time, '']);
+  });
+  append_(sh, out);
+}
+
+// 入庫寫法 → 選過的料號。同一種寫法只留最後選的那次
+function saveLearn_(ss, items) {
+  if (!items.length) return;
+  const sh = tab_(ss, '學過料號', TABS.學過料號), at = {}, out = [];
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 4).getDisplayValues().forEach(function (r, i) { at[r[0]] = { row: i + 2, time: r[2] }; });
+  items.forEach(function (x) {
+    const k = String(x.key).slice(0, 500), row = [k, x.met, x.time, x.machine], old = at[k];
+    if (old && old.time > x.time) return; // 重傳的舊紀錄不能蓋掉新的
+    if (old && old.row) sh.getRange(old.row, 1, 1, 4).setValues([row.map(txt_)]);
+    else if (old) out[old.i] = row;
+    else { at[k] = { i: out.length, time: x.time }; out.push(row); return; }
+    old.time = x.time;
   });
   append_(sh, out);
 }
