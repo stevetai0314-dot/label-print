@@ -63,6 +63,7 @@ dialog label{display:block;font-weight:600;margin-top:10px}dialog input[type=fil
 #pq{width:100%;padding:6px 9px;font-size:15px;margin-bottom:6px}#pm{margin:0 0 6px}#pm:empty{display:none}
 .r small span,.r small button{white-space:nowrap}#pend .r small{font-size:12.5px;padding-left:9px}
 .r.on{border-color:var(--dye);box-shadow:0 0 0 2px var(--hi)}.r.sk{opacity:.6}.r b.d{color:var(--bad)}.r .who{display:block;color:var(--mut);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#flt .ch.md{margin-top:5px}#flt .ch.md>span{width:42px}#flt .res{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}#flt .res b{font:700 17px var(--num)}#flt .res small{display:block;color:var(--mut);font-size:12px}
 #from{background:#fff;border:2px solid var(--hi);border-radius:9px;padding:8px 11px;margin-bottom:6px}#from .hd{display:flex;justify-content:space-between;gap:10px;align-items:start}#from .ch{margin-top:6px}#from .ch b{font:700 17px var(--num)}#from .ch small{display:block;color:var(--mut);font-size:12px}#from .ch .on small{color:#fff}
 #sheets{display:none}
 @page{size:62mm 102mm;margin:0}
@@ -72,13 +73,13 @@ dialog label{display:block;font-weight:600;margin-top:10px}dialog input[type=fil
 <main><section id="rec"><div class="tabs"><button data-tab="pend"><span data-t="pend"></span> <b id="pc"></b></button><button data-tab="rl" data-t="rec2"></button></div><div id="pend"><input id="pq" autocomplete="off" spellcheck="false"><div class="n" id="pm"></div><div id="pl"></div></div><div id="rl"></div></section>
 <section id="form">
 <div id="from" hidden></div>
-<div class="f" data-c="spec"><label for="part" data-t="part"></label><div><div class="box"><input id="part" autocomplete="off" spellcheck="false"><div class="pop" id="pp" hidden></div></div><div class="n" id="pn"></div></div></div>
+<div class="f" data-c="spec"><label for="part" data-t="part"></label><div><div class="box"><input id="part" autocomplete="off" spellcheck="false"><div class="pop" id="pp" hidden></div></div><div class="n" id="pn"></div><div id="flt" hidden></div></div></div>
 <div class="f" data-c="color"><div class="l"><span data-t="color"></span><output id="so"></output></div><div><div id="colors"></div><div class="box" id="kb" style="margin-top:8px" hidden><input id="k" autocomplete="off" spellcheck="false"><div class="pop g" id="kp" hidden></div></div><div class="n" id="cn"></div></div></div>
 <div class="f" data-c="len"><div class="l"><span data-t="len"></span><output id="sl"></output></div><div><div id="lens"></div><div class="inl" id="lo" style="margin-top:8px" hidden><input id="lv" inputmode="decimal"><select id="lu"><option value="1">yd</option><option value="2">M</option><option value="4">mm</option></select></div></div></div>
 <div class="f" data-c="cls"><div class="l" data-t="cls"></div><div class="ch" id="clss"></div></div>
 <div class="f" data-c="qty"><label for="qty" id="ql"></label><div><div class="inl" id="qrow"><span data-t="per"></span><input id="qty" inputmode="numeric" autocomplete="off"><span class="qu"></span><span>×</span><button id="m1" aria-label="-1">−</button><input id="cnt" inputmode="numeric" value="1"><button id="p1" aria-label="+1">＋</button><span data-t="box"></span><span style="margin-left:8px">＋ <span data-t="loose"></span></span><input id="loose" inputmode="numeric" autocomplete="off"><span class="qu"></span></div><div class="n" id="qs"></div></div></div>
 <div class="f" data-c="remark"><label for="remark" data-t="remark"></label><input id="remark" autocomplete="off"></div>
-<details id="more"><summary data-t="more"></summary>
+<div class="n warn" id="dw"></div><details id="more"><summary data-t="more"></summary>
 <div class="f"><div class="l" data-t="def"></div><div><div class="n" data-t="dhow" style="margin:0 0 6px"></div><div id="defs"></div><div class="n warn" id="dn"></div></div></div></details>
 </section>
 <section id="side"><div id="labs"><div><span data-t="l1"></span><div id="label"></div></div><div id="w2"><span data-t="l2"></span><div id="label2"></div></div></div><button id="print"></button><div class="pair"><button id="clear" data-t="clear"></button><button id="tune" data-t="tune"></button></div><div id="tuner" hidden></div><div class="n" data-t="tip" style="text-align:center"></div></section></main>

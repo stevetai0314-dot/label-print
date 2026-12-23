@@ -5,7 +5,11 @@ const post = (g, items) => { const r = g.post({ machine: 'CZ', device: 'd', last
 const get = (g, k = K) => g.pend().pend.find(r => r[0] == k);
 test('碼長、品質、不良原因的寫法', () => {
   for (const [x, len, un] of [['27.5 YD (25M)', '27.5', 1], ['55 YD (50M)', '55', 1], ['1375Y', '1375', 1], ['225 M', '225', 2], ['73M', '73', 2], ['20 MM', '20', 4], ['', '', 0], ['abc', '', 0]]) A.deepEqual(I.parseLen(x), { len, un }, x);
-  const c = ['AAA01']; A.equal(I.parseReason('A2-AAA01-沾污Đai dơ', 'A2', c), 'AAA01'); A.equal(I.parseReason('XVN', 'A1', c), ''); A.equal(I.parseReason('DAI VANG', 'A3', c), 'DAI VANG'); A.equal(I.parseReason('', 'A3', c), '');
+  const c = ['AAA01']; A.equal(I.parseReason('A2-AAA01-沾污Đai dơ', 'A2', c), 'AAA01'); A.equal(I.parseReason('XVN', 'A1', c), ''); A.equal(I.parseReason('DAI VANG', 'A3', c), 'DAI VANG'); A.equal(I.parseReason('A2-ZZZ99', 'A2', c), 'ZZZ99', '不在清單的代碼也只留代碼'); A.equal(I.parseReason('ZZZ99.NHUOM DEN', 'A3', c), 'ZZZ99.NHUOM DEN'); A.equal(I.parseReason('Z1A09{DAI VANG}', 'A3', ['Z1A09']), 'Z1A09'); A.equal(I.parseReason('dai vang', 'A3', ['AAA01', 'DAI VANG']), 'DAI VANG'); A.equal(I.parseReason('', 'A3', c), '');
+});
+test('顏色：990、170 就是 A990、A170，不是特殊色', () => {
+  const f = c => I.parseColor(c, ['A170', 'A990', 'C990'], ['QUV-990', '1234']);
+  A.equal(f('990').color, 'A990'); A.equal(f('170').color, 'A170'); A.equal(f('A990').color, 'A990'); A.equal(f('C990').color, 'C990'); A.deepEqual(f('QUV-990'), { color: 'D000', k: 'QUV-990', isNew: false }); A.equal(f('1234').k, '1234');
 });
 test('還差的卷數換成箱數', () => {
   for (const [a, w] of [[[33, 10, 3], ['10', 3, '3']], [[5, 0, 0], ['5', 1, '']], [[3, 10, 3], ['3', 1, '']], [[13, 10, 3], ['10', 1, '3']], [[30, 10, 3], ['10', 3, '']], [[0, 10, 3], ['', 1, '']]]) { const r = I.boxesFor(...a); A.deepEqual([r.qty, r.cnt, r.loose], w); }

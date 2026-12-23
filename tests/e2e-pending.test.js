@@ -17,7 +17,7 @@ test('待印清單', { timeout: 80000 }, async t => {
       await click(p, row(K)); await click(p, '[data-sg=C0500B1NNN1]'); A.match(await txt(p, '#print'), /列印 2 張/); await go(p); await sync(); A.equal(await n(), 3);
       A.deepEqual((await readSheets(p)).map(s => s.qr[0].split(';').slice(0, 7).join(';')), ['C0500B1NNN1;D000;1;27.5;1;10;K=1234', 'C0500B1NNN1;D000;1;27.5;1;3;K=1234']);
     });
-    await t.test('印完再印別的，不會扣到入庫', async () => { await val(p, '#qty', '7'); await go(p); await T.synced(p); A.equal(T.gas.rows('列印紀錄2026').at(-1)[22] || '', ''); });
+    await t.test('印完再印別的，不會扣到入庫', async () => { await val(p, '#qty', '7'); await go(p); await sync(); A.equal(T.gas.rows('列印紀錄2026').at(-1)[22] || '', ''); });
     await t.test('同步後內容沒變就不重畫，按到一半不會落空', async () => {
       await p.evaluate(() => { window.keep = [...document.querySelectorAll('#pl button, #rl button')]; }); await sync(); await sync(); await new Promise(r => setTimeout(r, 300));
       A.ok(await p.evaluate(() => window.keep.length > 4 && window.keep.every(b => b.isConnected)));
@@ -43,7 +43,19 @@ test('待印清單', { timeout: 80000 }, async t => {
       const find = async () => { await p.focus('#part'); await val(p, '#part', '25 ATN'); return p.$$eval('#pp button', e => e.map(b => b.textContent.match(/C\d{4}\w{6}/)[0])); };
       await click(p, row('2026-12-23 11:00:00#1')); const a = await find(); A.ok(a.includes('C0250AANNN1')); A.ok(!a.includes('C0250AANNNX')); A.ok(!a.includes('C0250AANNNH')); A.ok(!a.includes('C0250AANNN5'));
       await click(p, '[data-ul]'); A.ok((await find()).includes('C0250AANNNX')); await click(p, '#clear');
-      await T.part(p, 'C0250AANNN5'); await click(p, '[data-color=A170]'); await click(p, '[data-len="27.5,1"]'); await val(p, '#qty', '20'); await go(p); const [z] = await readSheets(p); A.match(z.qr[0], /^C0250AANNN5;A170;1;27\.5;1;20;/); A.match(z.text, /25 ATN/); A.match(z.text, /(^|\n)5(\n|$)/); await T.synced(p); A.equal(T.gas.rows('列印紀錄2026').at(-1)[22] || '', '');
+      await T.part(p, 'C0250AANNN5'); await click(p, '[data-color=A170]'); await click(p, '[data-len="27.5,1"]'); await val(p, '#qty', '20'); await go(p); const [z] = await readSheets(p); A.match(z.qr[0], /^C0250AANNN5;A170;1;27\.5;1;20;/); A.match(z.text, /25 ATN/); A.match(z.text, /(^|\n)5(\n|$)/); await sync(); A.equal(T.gas.rows('列印紀錄2026').at(-1)[22] || '', '');
+    });
+    await t.test('用標籤找：進口＋帶別＋寬度，不用打字；從入庫點進來不顯示', async () => {
+      const fl = (k, v) => click(p, `[data-fk=${k}][data-fv="${v}"]`), opts = k => p.$$eval(`[data-fk=${k}]`, e => e.map(b => b.dataset.fv)), res = () => p.$$eval('#flt [data-sg]', e => e.map(b => b.dataset.sg));
+      await click(p, '#clear'); A.equal(await p.$eval('#pp', e => e.hidden), true, '沒打字時下拉不能蓋住標籤'); A.deepEqual(await res(), []); await fl('kind', 'in'); A.deepEqual(await opts('face'), ['AA']); A.deepEqual(await opts('w'), ['25']); await fl('face', 'AA'); await fl('w', '25'); A.deepEqual(await res(), ['C0250AANNN5']);
+      A.equal(await p.$eval('#part', e => e.value), '', '只剩一個也不自動選'); await click(p, '#flt [data-sg=C0250AANNN5]'); A.match(await txt(p, '#pn'), /^C0250AANNN5/); A.deepEqual(await res(), []);
+      await click(p, '[data-fr]'); A.deepEqual(await res(), ['C0250AANNN5']); await fl('kind', 'in'); await fl('kind', 'no'); A.deepEqual(await res(), ['C0250AANNNX']);
+      await click(p, '#clear'); A.deepEqual(await res(), []); await click(p, row('2026-12-23 11:00:00#1')); A.equal(await p.$eval('#flt', e => e.hidden), true); await click(p, '#clear');
+    });
+    await t.test('瑕疵標籤有中文和越南文；清單沒有的會提醒', async () => {
+      await click(p, '#clear'); await click(p, row('2026-12-23 11:00:00#1')); await p.$eval('#more', e => { e.open = true; }); await val(p, '#d0', 'AAA02'); await p.focus('#d0'); await p.keyboard.press('Enter'); await p.waitForFunction(() => /AAA02/.test(document.querySelector('#dc0').textContent));
+      const lab = await txt(p, '#label'); A.match(lab, /接頭多/); A.match(lab, /Nhiều đầu nối/); A.equal(await txt(p, '#dw'), '');
+      await click(p, '[data-rm="0,0"]'); await val(p, '#d0', 'ZZZ99'); await p.focus('#d0'); await p.keyboard.press('Enter'); await p.waitForFunction(() => /ZZZ99/.test(document.querySelector('#dc0').textContent)); A.match(await txt(p, '#dw'), /ZZZ99.*缺中文/); await val(p, '#d0', '有氣泡 Có bọt khí'); await p.focus('#d0'); await p.keyboard.press('Enter'); await p.waitForFunction(() => /有氣泡/.test(document.querySelector('#label').textContent)); A.match(await txt(p, '#label'), /ZZZ99/); A.match(await txt(p, '#label'), /bọt khí/); A.equal(await txt(p, '#dw'), '', '自己打了中越文就不用提醒'); await click(p, '#clear'); A.equal(await txt(p, '#dw'), '');
     });
     await t.test('斷網也能按不用印、可以復原', async () => {
       const k = '2026-12-23 11:00:00#1', b = `[data-sk="${k}"]`; T.ctl.down = true; await click(p, b); await p.waitForSelector(b + '[data-un]'); A.equal(await p.$eval('#from', e => e.hidden), true); await click(p, b); await p.waitForSelector(b + ':not([data-un])'); await click(p, b); await p.waitForSelector(b + '[data-un]');

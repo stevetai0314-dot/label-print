@@ -48,6 +48,32 @@
     return o.filter(Boolean).map(x => x[lang]).join('、');
   }
 
+  /* ---------- 用標籤找料號（不從入庫來的，例如台灣進口貨） ---------- */
+  const KIND = { std: ['一般', 'Thường'], in: ['進口', 'Hàng nhập'], no: ['無邊', 'Không biên'], hi: ['高緯密', 'Mật độ cao'] };
+  const SP = { N: ['無', 'Không'], ...FN, UV: ['抗黃變 UV', 'Chống vàng UV'], PY: ['耐酚黃', 'Chống vàng phenol'], SL: ['自黏膠', 'Keo dán'], etc: ['其他', 'Khác'] };
+  const FACE = { A1: 'A', B1: 'B', AA: 'ATN', BA: 'BTN' };
+  let flt = {};
+  function traits(m) {
+    const p = E.parts(m), glue = p.g != 'N' && p.z != 'N';
+    return { kind: { 5: ['in'], X: ['no'], K: ['no', 'hi'], H: ['hi'] }[p.end] || ['std'], face: [p.face], w: [E.specText(m).split(' ')[0]],
+      fn: [...(p.fn == 'N' ? glue ? [] : ['N'] : [p.fn == 'Y' ? (p.end == '1' ? 'UV' : 'PY') : FN[p.fn] ? p.fn : 'etc']), ...(glue ? ['SL'] : [])] };
+  }
+  function paintFilter() {
+    const b = $('#flt'); b.hidden = !!link || !IDX.length; if (b.hidden) return b.replaceChildren();
+    if (s.met) { b.innerHTML = `<div class="ch md"><button class="s" data-fr>${t('fredo')}</button></div>`; return; }
+    const all = IDX.map(x => ({ ...x, tr: x.tr ||= traits(x.m) })), ok = (x, skip) => Object.entries(flt).every(([k, v]) => k == skip || x.tr[k].includes(v));
+    const name = { kind: v => KIND[v][lang], fn: v => SP[v][lang], face: v => FACE[v] || Object.fromEntries(lists?.faces || [])[v] || v, w: v => v };
+    const row = k => {
+      const n = {}; all.filter(x => ok(x, k)).forEach(x => x.tr[k].forEach(v => n[v] = (n[v] || 0) + 1)); // 只列還有料號的，不會點到死路
+      const fix = { kind: Object.keys(KIND), fn: Object.keys(SP) }[k], vs = fix ? fix.filter(v => n[v]) : Object.keys(n).sort((a, c) => k == 'w' ? a - c : n[c] - n[a]);
+      return `<div class="ch md"><span>${t('f' + k)}</span>${vs.map(v => `<button data-fk="${k}" data-fv="${esc(v)}" class="${k == 'w' ? '' : 's '}${flt[k] == v ? 'on' : ''}">${esc(name[k](v))}</button>`).join('')}</div>`;
+    };
+    const any = Object.keys(flt).length, hit = any ? all.filter(x => ok(x)).sort((a, c) => c.n - a.n || (a.m < c.m ? -1 : 1)) : [];
+    const f = document.activeElement?.dataset || {}, fk = f.fk, fv = f.fv;
+    b.innerHTML = ['kind', 'face', 'fn'].map(row).join('') + (any ? row('w') : '') + (!any ? '' : hit.length > 12 ? `<div class="n">${t('fmore', hit.length)}</div>` : `<div class="res"><div class="n">${t('fpick')}</div><div class="ch">${hit.map(x => `<button data-sg="${esc(x.m)}"><b>${esc(x.z)}</b><small>${esc(x.m)}　${desc(x.m)}</small></button>`).join('')}</div></div>`);
+    if (fk) b.querySelector(`[data-fk="${fk}"][data-fv="${fv}"]`)?.focus();
+  }
+
   /* ---------- 標籤預覽 ---------- */
   const nd = () => E.defects(s).length;
   const opts = (o, qty, c, date) => ({ qty, code: c, date: date || today(), white: isWhite(o), inch: o.inch ?? P[o.met]?.inch, tune: draft || tune });
@@ -106,6 +132,7 @@
     document.documentElement.lang = lang ? 'vi' : 'zh-Hant';
     status();
     $('#pq').placeholder = t('pqh'); $('#part').placeholder = t('ph'); $('#k').placeholder = t('kph');
+    paintFilter();
     $('#pn').textContent = s.met ? `${s.met}　${desc(s.met)}　｜　${t('un')}` : '';
     const own = new Set(cs.map(c => c[0]));
     const cb = c => `<button data-color="${esc(c)}" class="${WHITE.has(c) ? 'w ' : ''}${s.color == c ? 'on ' : ''}${own.size && !own.has(c) ? 'un' : ''}">${c == 'D000' ? 'D000 ' + t('sp') : FULL[c] || esc(c)}</button>`;
@@ -211,7 +238,7 @@
   /* ---------- 下拉選單 ---------- */
   function popup(inp, pop, rows, choose, emptyPicksNone) {
     let i = 0, list = [];
-    const show = () => { list = rows(inp.value); i = emptyPicksNone && !inp.value.trim() ? -1 : 0; pop.innerHTML = list.map((r, j) => `<button type="button" tabindex="-1" data-j="${j}" class="${j == i ? 'at' : ''}">${r.h}</button>`).join('') || `<p>${t('none')}</p>`; pop.hidden = false; };
+    const show = () => { list = rows(inp.value); if (!list) { list = []; pop.hidden = true; return; } i = emptyPicksNone && !inp.value.trim() ? -1 : 0; pop.innerHTML = list.map((r, j) => `<button type="button" tabindex="-1" data-j="${j}" class="${j == i ? 'at' : ''}">${r.h}</button>`).join('') || `<p>${t('none')}</p>`; pop.hidden = false; };
     inp.addEventListener('input', show); inp.addEventListener('focus', () => { inp.select(); show(); }); 
     // 用滑鼠點也要全選，不然新打的字會接在舊的後面
     inp.addEventListener('mousedown', e => { e.preventDefault(); inp.focus(); inp.select(); if (pop.hidden) show(); }); inp.addEventListener('blur', () => setTimeout(() => pop.hidden = true, 130));
@@ -223,6 +250,7 @@
   }
   const blue = x => `<span style="color:var(--dye);font-weight:700">${x}</span>`;
   popup($('#part'), $('#pp'), v => {
+    if (!nrm(v) && !link) return null; // 沒打字就讓人點下面的標籤，不要蓋住
     const q = nrm(v), sc = x => x.q == q ? 0 : x.q.startsWith(q) ? 1 : x.m.includes(q) ? 2 : 9;
     return IDX.filter(x => !link || I.fits(link, x.m)).map(x => [sc(x), x]).filter(a => a[0] < 9).sort((a, b) => a[0] - b[0] || (q ? a[1].q.length - b[1].q.length : 0) || b[1].n - a[1].n).slice(0, 40).map(([, x]) => ({ m: x.m, h: `<b>${esc(x.z)}</b><span>${esc(x.m)}　${desc(x.m)}</span>` }));
   }, r => pick(r.m));
@@ -233,7 +261,7 @@
     return l;
   }, r => { if (r.n) return addColor(r.n); useColor(r.k); });
   function useColor(k) { s.k = k; $('#k').value = k; $('#kp').hidden = true; paint(); $('#qty').focus(); }
-  $('#part').addEventListener('input', () => { if (s.met) { s.met = ''; $('#pn').textContent = ''; live(); } });
+  $('#part').addEventListener('input', () => { if (s.met) { s.met = ''; $('#pn').textContent = ''; live(); paintFilter(); } });
   $('#k').addEventListener('input', () => { if (s.k) { s.k = ''; live(); } });
 
   function dlg(h) { const d = $('#dlg'); d.innerHTML = h; d.oncancel = null; d.showModal(); return d; }
@@ -259,6 +287,9 @@
   $('#defs').innerHTML = ROWS.map(i => `<div id="dr${i}" data-c="def${i}"><div class="dg"><span class="dg" id="dc${i}" style="margin:0"></span><input id="d${i}" autocomplete="off" spellcheck="false"><input data-q2="${i}" inputmode="numeric" autocomplete="off"></div><div class="pop g d" id="dp${i}" hidden></div></div>`).join('');
   const codesOf = i => s.df[i][0] ? s.df[i][0].split('|') : [];
   function paintDefects() {
+    const inList = c => DEF.some(d => d[0] == c && d[1] && d[2]), zh = c => /[\u3400-\u9fff]/.test(c), vi = c => /[a-z\u00c0-\u1ef9]/i.test(c.replace(/[A-Z][A-Z\d][A-Z]\d{2}/g, ''));
+    const bad = s.df.map(d => d[0] ? d[0].split('|') : []).filter(a => a.length && !a.some(inList) && !(a.some(zh) && a.some(vi))).map(a => a.join(' '));
+    $('#dw').textContent = bad.length ? t('noname', bad.join('、')) : '';
     const last = s.df.findLastIndex(d => d[0] || d[1]), nm = c => DEF.find(d => d[0] == c)?.[1 + lang] || '';
     ROWS.forEach(i => {
       const a = codesOf(i), q = $(`[data-q2="${i}"]`);
@@ -446,6 +477,8 @@
     else if (d.p) fromIntake(d.p);
     else if (d.sk) { await db.enqueue({ type: d.un ? 'unskip' : 'skip', src: d.sk, time: stamp() }); if (d.un) skipped.delete(d.sk); else { skipped.add(d.sk); if (link?.key == d.sk) load(blank()); } await refresh(); sync(); }
     else if (d.sg) pick(d.sg);
+    else if (d.fk) { if (flt[d.fk] == d.fv) delete flt[d.fk]; else flt[d.fk] = d.fv; paintFilter(); }
+    else if ('fr' in d) { s.met = ''; $('#part').value = ''; paint(); }
     else if (d.nk) addColor(d.nk);
     else if ('ul' in d) { link = null; paint(); }
     else if (d.l) { lang = +d.l; await db.set('lang', lang); paint(); }
@@ -470,7 +503,7 @@
   // Enter 只移到下一格，不會直接印出去
   const enter = (a, b) => $(a).onkeydown = e => { if (e.key == 'Enter') { e.preventDefault(); $(b).focus(); } };
   enter('#qty', '#cnt'); enter('#cnt', '#loose'); enter('#loose', '#print');
-  $('#print').onclick = print; $('#clear').onclick = () => { load(blank()); $('#part').focus(); };
+  $('#print').onclick = print; $('#clear').onclick = () => { flt = {}; load(blank()); $('#part').focus(); };
   $('#tune').onclick = () => { if (cfg) openTuner(); }; $('#sync').onclick = () => sync(true); $('#cfgb').onclick = () => setupDialog();
   document.addEventListener('keydown', e => { if (e.key == 'F9') { e.preventDefault(); if (!e.repeat) print(); } });
   window.addEventListener('focus', () => { if (cfg) refresh(); }); window.addEventListener('online', () => sync()); window.addEventListener('offline', () => { net = 'off'; status(); });

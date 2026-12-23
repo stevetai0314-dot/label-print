@@ -14,8 +14,10 @@
 
   // 有清單裡的代碼就用代碼；手打的字只有非 A1 才當瑕疵（XVN 這種是備註）
   function parseReason(x, grade, codes) {
-    const s = String(x || '').trim(), c = (s.toUpperCase().match(/[A-Z]{3}\d{2}/g) || []).find(k => codes.includes(k));
-    return c || (s && grade != 'A1' ? E.clean(s) : '');
+    const s = String(x || '').trim(), u = s.toUpperCase(), c = (u.match(/[A-Z][A-Z\d][A-Z]\d{2}/g) || []).find(k => codes.includes(k));
+    if (c) return c;
+    const w = s.replace(/^A\d\s*-\s*/i, ''), same = codes.find(k => k.toUpperCase() == w.toUpperCase()); // 手打的 DAI VANG 也可以放進瑕疵清單
+    return s && grade != 'A1' ? same || E.clean(w) : '';
   }
   // 這次要印的卷數 → 每箱、箱數、零頭
   function boxesFor(left, per, box) {
@@ -25,7 +27,7 @@
     return { qty: String(per), cnt: b, loose: rest > 0 && rest < per ? String(rest) : '' };
   }
   function parseColor(x, gen, special) {
-    const c = String(x).trim().toUpperCase(), n = E.nrm(c), g = gen.find(k => E.nrm(k) == n);
+    const c = String(x).trim().toUpperCase().replace(/^(170|990)$/, 'A$1'), n = E.nrm(c), g = gen.find(k => E.nrm(k) == n);
     if (g) return { color: g, k: '', isNew: false };
     if (n == 'D000') return { color: 'D000', k: '', isNew: false };
     const k = special.find(z => E.nrm(z) == n);
