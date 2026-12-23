@@ -1,0 +1,78 @@
+// 入庫紀錄 → 標籤：看懂入庫的寫法、列建議料號、算還差幾卷。不碰畫面，測試共用。
+(function (root) {
+  const E = root.Engine || require('./engine.js');
+  // 入庫一筆：[編號, 帶別, 規格, 顏色, 品質, 碼長, r/箱, 箱數, 餘數, 總捲數, 不良原因, 入庫人員, 內銷備註, 已印]
+  const F = { key: 0, type: 1, spec: 2, color: 3, grade: 4, len: 5, per: 6, box: 7, rem: 8, total: 9, reason: 10, staff: 11, note: 12, printed: 13 };
+  const obj = r => Object.fromEntries(Object.entries(F).map(([k, i]) => [k, r[i]]));
+
+  // 27.5 YD (25M) → 27.5 碼；1375Y → 1375 碼；73M → 73 公尺；看不懂就留空讓人選
+  function parseLen(x) {
+    const m = /^\s*(\d+(?:[.,]\d+)?)\s*(YDS?|Y|MM|M)\b/i.exec(String(x));
+    return m ? { len: m[1].replace(',', '.'), un: /^Y/i.test(m[2]) ? 1 : /^MM$/i.test(m[2]) ? 4 : 2 } : { len: '', un: 0 };
+  }
+  const GRADE = { A1: '1', A2: '2', A3: '3', A7: '7', A9: '9' };
+
+  // 有清單裡的代碼就用代碼；手打的字只有非 A1 才當瑕疵（XVN 這種是備註）
+  function parseReason(x, grade, codes) {
+    const s = String(x || '').trim(), c = (s.toUpperCase().match(/[A-Z]{3}\d{2}/g) || []).find(k => codes.includes(k));
+    return c || (s && grade != 'A1' ? E.clean(s) : '');
+  }
+  // 這次要印的卷數 → 每箱、箱數、零頭
+  function boxesFor(left, per, box) {
+    if (!(left > 0)) return { qty: '', cnt: 1, loose: '' };
+    const b = per > 0 ? Math.min(Math.floor(left / per), box, 200) : 0, rest = left - b * per;
+    if (!b) return { qty: String(left), cnt: 1, loose: '' };
+    return { qty: String(per), cnt: b, loose: rest > 0 && rest < per ? String(rest) : '' };
+  }
+  function parseColor(x, gen, special) {
+    const c = String(x).trim().toUpperCase(), n = E.nrm(c), g = gen.find(k => E.nrm(k) == n);
+    if (g) return { color: g, k: '', isNew: false };
+    if (n == 'D000') return { color: 'D000', k: '', isNew: false };
+    const k = special.find(z => E.nrm(z) == n);
+    return { color: c ? 'D000' : '', k: k || '', isNew: !!c && !k };
+  }
+
+  // 只列建議，不自動選
+  function suggest(row, parts, max = 4) {
+    const m = /^(\d+(?:\.\d+)?)([A-Z]+\d?)(?:-(\w+))?$/.exec(String(row.spec).toUpperCase().replace(/\s/g, ''));
+    if (!m) return [];
+    let [, w, f, tail] = m, fr = false;
+    if (/^[ABSYC]FR?$/.test(f)) { fr = true; f = f[0]; }
+    const tn = row.type == 'TN', az = f == 'AZ', len = parseLen(row.len), out = [];
+    const face = az ? ['A1'] : { A: [tn ? 'AA' : 'A1'], B: [tn ? 'BA' : 'B1'], S: ['A4'], Y: ['B2'], C: ['C2'], C2: ['C2'] }[f];
+    if (!face) return [];
+    for (const p of parts) {
+      const q = E.parts(p.m), sw = E.specText(p.m).split(' ')[0];
+      if (sw != w || !face.includes(q.face) || (q.g != 'N' && q.z != 'N')) continue;
+      if (az != E.faceText(p.m).startsWith('AZ')) continue;
+      if (fr != (q.fn == 'F')) continue;
+      let n = q.fn == 'N' || fr ? 50 : 0;
+      if (tail == 'Y2' && q.fn == 'Y' && q.end != '1') n += 100;
+      n += { 1: 8, X: 4 }[q.end] || 0;
+      if (p.combos.some(c => (c[0] == row.color || (c[0] == 'D000' && row.special)) && +c[2] == +len.len && c[3] == len.un)) n += 6;
+      out.push([n + Math.min(p.combos.length, 30) / 100, p.m]);
+    }
+    return out.sort((a, b) => b[0] - a[0]).slice(0, max).map(x => x[1]);
+  }
+
+  // 還沒上傳的列印也要先扣，不然剛印完還會顯示沒印
+  const rolls = q => q.o.un == 4 ? 0 : E.boxes(q.o).reduce((a, x) => a + +x, 0); // 裁片是片數，不能跟卷數相減
+  function applyQueue(rows, items) {
+    const by = {}, skip = {};
+    for (const q of items) {
+      if (!q.src) continue;
+      if (q.type == 'print') by[q.src] = (by[q.src] || 0) + rolls(q);
+      if (q.type == 'skip') skip[q.src] = true;
+      if (q.type == 'unskip') skip[q.src] = false;
+    }
+    return rows.map(r => {
+      if (!by[r[0]] && !(r[0] in skip)) return r;
+      const z = r.slice(); z[F.printed] = (+z[F.printed] || 0) + (by[r[0]] || 0);
+      if (r[0] in skip) z[14] = skip[r[0]] ? 1 : 0;
+      return z;
+    });
+  }
+  const left = r => (+r[F.total] || 0) - (+r[F.printed] || 0);
+  const api = { obj, parseLen, parseReason, boxesFor, parseColor, suggest, applyQueue, rolls, left, GRADE };
+  if (typeof module == 'object' && module.exports) module.exports = api; else root.Intake = api;
+})(typeof self != 'undefined' ? self : this);

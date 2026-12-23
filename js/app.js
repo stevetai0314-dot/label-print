@@ -1,6 +1,6 @@
 // 操作畫面
 (async () => {
-  const E = Engine, { nrm, eye, isInt, UNIT } = E;
+  const E = Engine, I = Intake, { nrm, eye, isInt, UNIT } = E;
   const $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAll(q)];
   const esc = x => String(x ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
   const ROWS = [...Array(E.MAX_DEFECTS).keys()], FULL = { A170: '170', A990: '990' };
@@ -13,6 +13,7 @@
   const db = await openStore();
   let lang = +(await db.get('lang') || 0), cfg = await db.get('cfg'), lists = await db.get('lists'), tune = await db.get('tune') || {};
   let s = blank(), rec = [], at = '', tight = false, net = 'up', wait = 0, conflict = !!(await db.get('conflict')), draft = null, printing = false;
+  let pend = await db.get('pend') || null, queue = [], link = null, tab = await db.get('tab') || 'pend';
   const code = n => cfg.machine + n;
 
   /* ---------- 清單 ---------- */
@@ -86,6 +87,7 @@
     const sum = s.df.reduce((a, d) => a + (+d[1] || 0), 0), g = E.defectGap(s), dn = $('#dn');
     dn.textContent = s.df.some(d => d[0] && d[1]) ? t('sum') + sum + ' / ' + s.qty + unit(s) + (g ? '　' + t(g > 0 ? 'short' : 'more1') + Math.abs(g) + unit(s) : '　✓') : '';
     dn.className = 'n' + (g ? ' warn' : ' good');
+    paintFrom();
     $$('[data-q2]').forEach(i => i.placeholder = nd() > 1 || s.df.some(d => d[1]) ? (g > 0 ? t('left') + g : t('qty')) : t('whole'));
     const big = isInt(s.qty) && split && +s.loose >= +s.qty, qs = $('#qs');
     qs.className = 'n' + (big ? ' warn' : '');
@@ -103,7 +105,7 @@
     $$('[data-t]').forEach(e => e.textContent = t(e.dataset.t)); $$('[data-l]').forEach(b => b.classList.toggle('on', +b.dataset.l == lang));
     document.documentElement.lang = lang ? 'vi' : 'zh-Hant';
     status();
-    $('#part').placeholder = t('ph'); $('#k').placeholder = t('kph');
+    $('#pq').placeholder = t('pqh'); $('#part').placeholder = t('ph'); $('#k').placeholder = t('kph');
     $('#pn').textContent = s.met ? `${s.met}　${desc(s.met)}　｜　${t('un')}` : '';
     const own = new Set(cs.map(c => c[0]));
     const cb = c => `<button data-color="${esc(c)}" class="${WHITE.has(c) ? 'w ' : ''}${s.color == c ? 'on ' : ''}${own.size && !own.has(c) ? 'un' : ''}">${c == 'D000' ? 'D000 ' + t('sp') : FULL[c] || esc(c)}</button>`;
@@ -122,19 +124,20 @@
     }).join('');
     $('#clss').innerHTML = ['1', '2', '3', '7', '9', '0'].map(c => `<button data-cls="${c}" class="${s.cls == c ? 'on' : ''}">${c}</button>`).join('');
     $('#ql').textContent = t(s.un == 4 ? 'pcs' : 'qty'); $$('.qu').forEach(e => e.textContent = unit(s).trim());
-    paintDefects(); paintRecent(); live();
+    paintDefects(); paintRecent(); paintPending(); live();
     if (!$('#tuner').hidden) paintTuner();
   }
   function paintRecent() {
     $('#rl').innerHTML = rec.map((r, i) => `<div class="r"><button class="go" data-rec="${i}"><span class="big"><span>${esc(spec(r.o.met))}</span><span>${esc(E.colorText(r.o))}</span></span>${esc(r.o.len)} ${UNIT[r.o.un]}　${esc(qtyLine(r.o))}</button><small><span>${esc(r.time.slice(5, 16))}　${r.count}${t('sheets')}${E.defects(r.o).length ? '　' + t('def') : ''}</span><button data-re="${i}">${t('again')}</button></small></div>`).join('');
   }
   function load(o) {
-    s = { ...blank(), ...structuredClone(o) }; delete s.inch;
+    link = null; s = { ...blank(), ...structuredClone(o) }; delete s.inch;
     ROWS.forEach(i => s.df[i] ??= ['', '']);
     $('#lo').hidden = true; $('#part').value = spec(s.met); $('#k').value = s.k; $('#qty').value = s.qty; $('#cnt').value = s.cnt; $('#loose').value = s.loose; $('#remark').value = s.remark;
     $('#more').open = s.df.some(d => d[0]); $$('#defs input').forEach(i => i.value = ''); paint();
   }
   function setLen() {
+    if (link) return; // 從入庫帶進來的卷長不要被改掉
     const cs = combos(s.met).filter(c => !s.color || c[0] == s.color);
     if (!cs.length || cs.some(c => c[2] == s.len && c[3] == s.un)) return;
     const d = cs.find(c => c[2] == '27.5' && c[3] == '1') || cs[0];
@@ -143,8 +146,50 @@
   function pick(m) {
     s.met = m; $('#part').value = spec(m); $('#pp').hidden = true;
     const c = [...new Set(combos(m).map(x => x[0]))];
-    if (!c.includes(s.color)) { s.color = c.length == 1 ? c[0] : ''; s.k = ''; $('#k').value = ''; }
+    if (!link && !c.includes(s.color)) { s.color = c.length == 1 ? c[0] : ''; s.k = ''; $('#k').value = ''; }
     setLen(); paint(); (s.color ? (s.color == 'D000' ? $('#k') : $('#qty')) : $('#colors button')).focus();
+  }
+
+  /* ---------- 待印（內銷倉的入庫紀錄） ---------- */
+  const SHOW = 100, skipped = new Set(); // 按了「不用印」的留在畫面上，按錯可以復原
+  const nice = c => FULL[c] || c, num = x => +x || 0;
+  const rowQty = r => (num(r.per) * num(r.box) ? `${r.per} × ${r.box}` : '') + (num(r.rem) ? `${num(r.per) * num(r.box) ? ' ＋ ' : ''}${r.rem}` : '') + ' r';
+  const seenAt = k => k.slice(5, 16);
+  function openRows() {
+    return I.applyQueue(pend?.rows || [], queue).filter(r => skipped.has(r[0]) || (I.left(r) > 0 && !r[14]));
+  }
+  function paintPending() {
+    $$('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab == tab)); $('#pend').hidden = tab != 'pend'; $('#rl').hidden = tab != 'rl';
+    const all = openRows(), qs = $('#pq').value.trim().split(/\s+/).map(x => nrm(E.bare(x))).filter(Boolean);
+    const hit = all.filter(r => { const z = nrm(E.bare([r[1], r[2], r[1], r[3], r[5], r[10], r[11], r[12]].join(''))); return qs.every(q => z.includes(q)); }).reverse();
+    const top = r => qs.some(q => nrm(r[2]).startsWith(q)) ? 0 : 1; // 找 50B 時，150B 排後面
+    hit.sort((a, b) => top(a) - top(b));
+    $('#pc').textContent = pend?.rows ? all.filter(r => !skipped.has(r[0])).length : '';
+    const m = [!pend ? '' : pend.old ? t('pold') : pend.err ? t('perr') + pend.err : !pend.rows ? t('pno') : !all.length ? t('pnone') : !hit.length ? t('none2') : hit.length > SHOW ? t('pcap', SHOW, hit.length) : '', pend?.more ? t('pmore') : '', pend?.at ? t('pat') + pend.at.slice(11, 16) : ''].filter(Boolean);
+    $('#pm').textContent = m.join('　');
+    $('#pl').innerHTML = hit.slice(0, SHOW).map(z => {
+      const r = I.obj(z), sk = skipped.has(r.key);
+      return `<div class="r ${link?.key == r.key ? 'on' : ''} ${sk ? 'sk' : ''}"><button class="go" data-p="${esc(r.key)}" ${sk ? 'disabled' : ''}><span class="big"><span>${esc(r.spec)}${r.type && r.type != 'NY' ? ' ' + esc(r.type) : ''}</span><span>${esc(nice(r.color))}</span></span>${esc(r.len)}　${esc(rowQty(r))}<span class="who">${esc(r.staff)}</span></button><small><span>${esc(seenAt(r.key))}　${esc(r.grade)}　<b class="d">${t('left')}${I.left(z)} r</b></span><button data-sk="${esc(r.key)}" ${sk ? 'data-un="1"' : ''}>${t(sk ? 'undoSkip' : 'skip')}</button></small></div>`;
+    }).join('');
+  }
+  $('#pq').addEventListener('input', paintPending);
+  function fromIntake(key) {
+    const z = openRows().find(r => r[0] == key); if (!z) return;
+    const r = I.obj(z), c = I.parseColor(r.color, GEN, KS), l = I.parseLen(r.len), why = I.parseReason(r.reason, r.grade, DEF.map(d => d[0]));
+    const df = blank().df; if (why) df[0] = [why, ''];
+    load({ ...blank(), color: c.color, k: c.k, ...l, cls: I.GRADE[r.grade] || '', ...I.boxesFor(I.left(z), num(r.per), num(r.box)), df });
+    link = { ...r, left: I.left(z), c, l, sug: I.suggest({ ...r, color: c.color, special: c.color == 'D000' }, IDX.map(x => ({ m: x.m, combos: P[x.m].combos }))) };
+    if (c.isNew) $('#k').value = r.color;
+    paint(); $('#form').scrollTop = 0; ($('#from [data-sg]') || $('#part')).focus();
+  }
+  function paintFrom() {
+    const b = $('#from'); b.hidden = !link; if (!link) { b.replaceChildren(); b.dataset.h = ''; return; }
+    const now = isInt(s.qty) && s.un != 4 ? I.rolls({ o: { ...s, loose: isInt(s.loose) ? s.loose : '' } }) : 0, d = link.left - now;
+    const diff = s.color != link.c.color || (!link.c.isNew && s.k != link.c.k) || (link.l.len && (+s.len != +link.l.len || s.un != link.l.un));
+    const h = `<div class="hd"><div><b>${t('fromh')} ${esc(seenAt(link.key))}</b>　${esc([link.spec, link.type, nice(link.color), link.grade, link.len].join('　'))}　${esc(rowQty(link))}<div class="n" style="margin:0">${esc([link.staff, link.note, link.reason && t('reason') + link.reason].filter(Boolean).join('　｜　'))}</div></div><button class="s" data-ul>${t('unlink')}</button></div>
+      <div class="n">${t(link.sug.length ? 'sug' : 'nosug')}</div>${link.sug.length ? `<div class="ch">${link.sug.map(m => `<button data-sg="${m}" class="${s.met == m ? 'on' : ''}"><b>${esc(spec(m))}</b><small>${m}　${desc(m)}</small></button>`).join('')}</div>` : ''}
+      ${link.c.isNew && !s.k && s.color == 'D000' ? `<div class="n warn">${t('newk', esc(link.color))} <button class="s" data-nk="${esc(link.color)}">${t('add')}${esc(link.color)}</button></div>` : ''}${diff ? `<div class="n warn">${t('diff')}</div>` : ''}${now ? `<div class="n ${d < 0 ? 'warn' : d ? '' : 'good'}">${d < 0 ? t('over', -d) : d ? t('after', d) : t('equal')}</div>` : ''}`;
+    if (b.dataset.h != h) { const f = document.activeElement?.dataset?.sg; b.innerHTML = h; b.dataset.h = h; if (f) b.querySelector(`[data-sg="${f}"]`)?.focus(); }
   }
 
   /* ---------- 下拉選單 ---------- */
@@ -237,7 +282,7 @@
   function firstGap() {
     const m = E.missing(s);
     if (!m.length) return '#d0';
-    return { part: '#part', color: '#colors button', kn: '#k', len: '#lens button', qty: '#qty', pcs: '#qty', lbad: '#loose', split: '#loose' }[m[0]]
+    return { part: '#part', color: '#colors button', kn: '#k', len: '#lens button', cls: '#clss button', qty: '#qty', pcs: '#qty', lbad: '#loose', split: '#loose' }[m[0]]
       || (i => i < 0 ? `[data-q2="${s.df.findLastIndex(d => d[0])}"]` : s.df[i][0] ? `[data-q2="${i}"]` : '#d' + i)(s.df.findIndex(d => !d[0] != !d[1] || (d[0] && (d[1] || nd() > 1) && !isInt(d[1]))));
   }
   async function print() {
@@ -247,10 +292,9 @@
     printing = true;
     try {
       const o = { ...structuredClone(s), inch: P[s.met]?.inch || '' }, qs = E.boxes(o), date = today();
-      const r = await db.commitPrint({ o, count: qs.length, spec: spec(o.met), date, time: stamp() });
+      const r = await db.commitPrint({ o, src: link ? link.key : '', count: qs.length, spec: spec(o.met), date, time: stamp() });
       cfg = await db.get('cfg');
       await sendToPrinter(qs.flatMap((q, i) => sheet(o, q, code(r.from + i), date)));
-      rec = await db.recent(12);
       load({ ...s, qty: '', cnt: 1, loose: '', df: blank().df }); toast(t('keep')); $('#qty').focus();
     } catch (e) { toast(t('fail') + (e.message == 'code-too-long' ? t('long') : e.message)); }
     finally { printing = false; }
@@ -323,19 +367,25 @@
         if (!items.length && !(first && pull)) break;
         cfg = await db.get('cfg');
         const r = await api(cfg.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ machine: cfg.machine, device: cfg.device, last: cfg.next - 1, items }) });
+        const ok = new Set(r.saved || []);
+        if (pend?.rows && items.some(q => q.src && ok.has(q.id))) { pend = { ...pend, rows: I.applyQueue(pend.rows, items.filter(q => ok.has(q.id))) }; await db.set('pend', pend); }
         await db.ack(r.saved || []);
         if (conflict != !!r.conflict) { conflict = !!r.conflict; await db.set('conflict', conflict); }
         net = 'on'; wait = await db.pendingCount(); status();
         if (items.length && !(r.saved || []).length) break;
       }
       if (pull || Date.now() - lastPull > 6e5) { const r = await fetchLists(cfg.api, cfg.machine); lastPull = Date.now(); if (await saveLists(r.lists) && !$('#form').contains(document.activeElement)) paint(); }
+      if (document.visibilityState == 'visible') {
+        const r = await api(`${cfg.api}?p=1&t=${Date.now()}`);
+        pend = 'pend' in r ? { rows: r.pend, err: r.pendErr || '', more: !!r.more, at: stamp() } : { old: true }; await db.set('pend', pend);
+      }
       net = 'on';
     } catch (e) { net = 'off'; console.warn(t('synce'), e.message); }
     finally { busy = false; }
     await refresh();
     if (again) { again = false; sync(); }
   }
-  async function refresh() { cfg = await db.get('cfg'); wait = await db.pendingCount(); rec = await db.recent(12); paintRecent(); status(); if (cfg) live(); }
+  async function refresh() { cfg = await db.get('cfg'); queue = await db.pending(); wait = queue.length; pend = await db.get('pend') || null; rec = await db.recent(12); paintRecent(); paintPending(); status(); if (cfg) live(); }
 
   /* ---------- 設定 ---------- */
   function setupDialog(pre) {
@@ -372,10 +422,16 @@
   /* ---------- 事件 ---------- */
   const FOC = { loose: '#loose', head: '#d0', spec: '#part', color: '#colors button', len: '#lens button', cls: '#clss button', qty: '#qty', remark: '#remark', tape: '#part', inch: '#part', glue: '#part', ...Object.fromEntries(ROWS.flatMap(i => [['def' + i, '#d' + i], ['dq' + i, `[data-q2="${i}"]`]])) };
   document.addEventListener('click', async e => {
-    const b = e.target.closest('button,#side .c'); if (!b || b.closest('dialog')) return;
+    const b = e.target.closest('button,#side .c'); if (!b || b.closest('dialog') || printing) return; // 列印完成前不換資料
     const d = b.dataset;
     if (b.closest('#tuner')) return tuner(d);
-    if (d.l) { lang = +d.l; await db.set('lang', lang); paint(); }
+    if (d.tab) { tab = d.tab; await db.set('tab', tab); paintPending(); if (tab == 'pend') sync(); }
+    else if (d.p) fromIntake(d.p);
+    else if (d.sk) { await db.enqueue({ type: d.un ? 'unskip' : 'skip', src: d.sk, time: stamp() }); if (d.un) skipped.delete(d.sk); else { skipped.add(d.sk); if (link?.key == d.sk) load(blank()); } await refresh(); sync(); }
+    else if (d.sg) pick(d.sg);
+    else if (d.nk) addColor(d.nk);
+    else if ('ul' in d) { link = null; paint(); }
+    else if (d.l) { lang = +d.l; await db.set('lang', lang); paint(); }
     else if (d.color) { s.color = d.color; if (d.color != 'D000') { s.k = ''; $('#k').value = ''; } setLen(); paint(); (d.color == 'D000' ? $('#k') : $('#qty')).focus(); }
     else if (d.len) { const [a, u] = d.len.split(','); s.len = a; s.un = +u; $('#lo').hidden = true; paint(); $('#qty').focus(); }
     else if ('lo' in d) { $('#lo').hidden = false; $('#lv').value = s.len; $('#lu').value = s.un || 1; s.un = +$('#lu').value; paint(); $('#lv').focus(); $('#lv').select(); }
@@ -405,6 +461,6 @@
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   navigator.storage?.persist?.();
-  if (!cfg || !lists) { paint(); setupDialog(); } else { rec = await db.recent(12); wait = await db.pendingCount(); load(blank()); $('#part').focus(); sync(true); }
+  if (!cfg || !lists) { paint(); setupDialog(); } else { rec = await db.recent(12); queue = await db.pending(); wait = queue.length; load(blank()); $('#part').focus(); sync(true); }
   document.body.dataset.ready = '1';
 })();

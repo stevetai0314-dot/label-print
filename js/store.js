@@ -4,6 +4,8 @@
   const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
   const done = tx => new Promise((ok, no) => { tx.oncomplete = () => ok(); tx.onabort = tx.onerror = () => no(tx.error || new Error('aborted')); });
 
+  const now = () => performance.timeOrigin + performance.now();
+
   async function openStore() {
     const o = indexedDB.open(NAME, 1);
     o.onupgradeneeded = () => {
@@ -26,7 +28,7 @@
       if (!cfg || !cfg.machine || !(cfg.next > 0)) { tx.abort(); throw new Error('no-setup'); }
       const last = cfg.machine + (cfg.next + rec.count - 1);
       if (last.length > 10) { tx.abort(); throw new Error('code-too-long'); }
-      const r = { ...rec, type: 'print', machine: cfg.machine, from: cfg.next, id: 'P-' + cfg.machine + cfg.next, device: cfg.device };
+      const r = { ...rec, type: 'print', machine: cfg.machine, from: cfg.next, id: 'P-' + cfg.machine + cfg.next, device: cfg.device, at: now() };
       kv.put({ ...cfg, next: cfg.next + rec.count }, 'cfg');
       tx.objectStore('queue').put(r);
       const rs = tx.objectStore('rec');
@@ -37,11 +39,12 @@
     }
     async function enqueue(item) {
       const cfg = await get('cfg') || {};
-      const r = { machine: cfg.machine, device: cfg.device, ...item, id: item.type + '-' + crypto.randomUUID() };
+      const r = { machine: cfg.machine, device: cfg.device, ...item, id: item.type + '-' + crypto.randomUUID(), at: now() };
       const tx = db.transaction('queue', 'readwrite'); tx.objectStore('queue').put(r); await done(tx);
       return r;
     }
-    const pending = n => req(db.transaction('queue').objectStore('queue').getAll(null, n));
+    // 照發生的先後上傳，「不用印」和「復原」才不會顛倒
+    const pending = async n => (await req(db.transaction('queue').objectStore('queue').getAll())).sort((a, b) => (a.at || 0) - (b.at || 0)).slice(0, n);
     const pendingCount = () => req(db.transaction('queue').objectStore('queue').count());
     async function ack(ids) { const tx = db.transaction('queue', 'readwrite'); ids.forEach(i => tx.objectStore('queue').delete(i)); await done(tx); }
     async function recent(n) {

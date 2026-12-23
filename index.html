@@ -59,13 +59,19 @@ dialog h2{font-size:20px}dialog .ch{margin:10px 0 16px;max-height:220px;overflow
 #tuner{width:100%;background:var(--pan);border:1px solid var(--line);border-radius:9px;padding:9px;display:grid;gap:7px;font-size:14px}
 #tuner .pair button{flex:1}#tuner button.on{background:var(--dye);color:#fff}#tuner select{width:100%;padding:5px}
 dialog label{display:block;font-weight:600;margin-top:10px}dialog input[type=file]{border:0;padding:0}
+.tabs{display:flex;gap:4px;margin-bottom:8px}.tabs button{flex:1;padding:6px 4px;font-size:14px}.tabs button.on{background:var(--dye);color:#fff}
+#pq{width:100%;padding:6px 9px;font-size:15px;margin-bottom:6px}#pm{margin:0 0 6px}#pm:empty{display:none}
+.r small span,.r small button{white-space:nowrap}#pend .r small{font-size:12.5px;padding-left:9px}
+.r.on{border-color:var(--dye);box-shadow:0 0 0 2px var(--hi)}.r.sk{opacity:.6}.r b.d{color:var(--bad)}.r .who{display:block;color:var(--mut);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#from{background:#fff;border:2px solid var(--hi);border-radius:9px;padding:8px 11px;margin-bottom:6px}#from .hd{display:flex;justify-content:space-between;gap:10px;align-items:start}#from .ch{margin-top:6px}#from .ch b{font:700 17px var(--num)}#from .ch small{display:block;color:var(--mut);font-size:12px}#from .ch .on small{color:#fff}
 #sheets{display:none}
 @page{size:62mm 102mm;margin:0}
 @media print{html,body{margin:0;height:auto;background:#fff;display:block;overflow:visible}body>*:not(#sheets){display:none!important}#sheets{display:block;--u:1mm}#sheets .lb{width:62mm;height:102mm;break-after:page;break-inside:avoid}#sheets .lb:last-child{break-after:auto}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style></head><body>
 <header><h1><span data-t="title"></span></h1><span><span data-t="mach"></span> <b id="mc"></b></span><span><span data-t="next"></span> <b id="nx"></b></span><button id="sync"></button><span><button data-l="0">中文</button> <button data-l="1">Tiếng Việt</button></span><button id="cfgb" data-t="cfg"></button></header><div id="bars"></div>
-<main><section id="rec"><h2 data-t="recent"></h2><div id="rl"></div></section>
+<main><section id="rec"><div class="tabs"><button data-tab="pend"><span data-t="pend"></span> <b id="pc"></b></button><button data-tab="rl" data-t="rec2"></button></div><div id="pend"><input id="pq" autocomplete="off" spellcheck="false"><div class="n" id="pm"></div><div id="pl"></div></div><div id="rl"></div></section>
 <section id="form">
+<div id="from" hidden></div>
 <div class="f" data-c="spec"><label for="part" data-t="part"></label><div><div class="box"><input id="part" autocomplete="off" spellcheck="false"><div class="pop" id="pp" hidden></div></div><div class="n" id="pn"></div></div></div>
 <div class="f" data-c="color"><div class="l"><span data-t="color"></span><output id="so"></output></div><div><div id="colors"></div><div class="box" id="kb" style="margin-top:8px" hidden><input id="k" autocomplete="off" spellcheck="false"><div class="pop g" id="kp" hidden></div></div><div class="n" id="cn"></div></div></div>
 <div class="f" data-c="len"><div class="l"><span data-t="len"></span><output id="sl"></output></div><div><div id="lens"></div><div class="inl" id="lo" style="margin-top:8px" hidden><input id="lv" inputmode="decimal"><select id="lu"><option value="1">yd</option><option value="2">M</option><option value="4">mm</option></select></div></div></div>
@@ -77,5 +83,5 @@ dialog label{display:block;font-weight:600;margin-top:10px}dialog input[type=fil
 </section>
 <section id="side"><div id="labs"><div><span data-t="l1"></span><div id="label"></div></div><div id="w2"><span data-t="l2"></span><div id="label2"></div></div></div><button id="print"></button><div class="pair"><button id="clear" data-t="clear"></button><button id="tune" data-t="tune"></button></div><div id="tuner" hidden></div><div class="n" data-t="tip" style="text-align:center"></div></section></main>
 <dialog id="dlg"></dialog><div id="toast" role="status"></div><div id="sheets"></div>
-<script src="vendor/qrcode.js"></script><script src="js/engine.js"></script><script src="js/store.js"></script><script src="js/label.js"></script><script src="js/i18n.js"></script><script src="js/app.js"></script>
+<script src="vendor/qrcode.js"></script><script src="js/engine.js"></script><script src="js/intake.js"></script><script src="js/store.js"></script><script src="js/label.js"></script><script src="js/i18n.js"></script><script src="js/app.js"></script>
 </body></html>

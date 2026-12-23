@@ -9,15 +9,22 @@ const TABS = {
   顏色: ['色號', '種類', '白色系', '新增人', '新增日期', '停用'],
   卷長: ['卷長', '單位'],
   瑕疵: ['代碼', '中文', '越南文', '停用'],
-  機台: ['機台', '最後號碼', '裝置', '最後連線']
+  機台: ['機台', '最後號碼', '裝置', '最後連線'],
+  設定: ['項目', '內容'],
+  入庫已印: ['編號', '入庫編號', '數量', '種類', '時間']
 };
-const LOG_HEAD = ['編號', '時間', '種類', '機台', '料號', '標籤規格', '顏色', '色號', '品質', '卷長', '單位', '每箱數量', '箱數', '零頭', '備註', '瑕疵', '張數', '唯一碼起', '唯一碼訖', '說明', '裝置', '收到時間'];
+const LOG_HEAD = ['編號', '時間', '種類', '機台', '料號', '標籤規格', '顏色', '色號', '品質', '卷長', '單位', '每箱數量', '箱數', '零頭', '備註', '瑕疵', '張數', '唯一碼起', '唯一碼訖', '說明', '裝置', '收到時間', '入庫編號'];
+const INTAKE_TAB = '入庫紀錄', INTAKE_CUSTOMER = 'Nhập kho', INTAKE_ROWS = 3000; // 只列內銷倉
 const MAX_BATCH = 100;
 
 function setup() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   Object.keys(TABS).forEach(function (n) { tab_(ss, n, TABS[n]); });
   logTab_(ss, new Date().getFullYear());
+  const sh = ss.getSheetByName('設定'), have = col_(sh, 1);
+  append_(sh, [['入庫試算表網址', ''], ['待印開始日期', now_().slice(0, 10)]].filter(function (r) { return !have[r[0]]; }));
+  const i = rows_(ss, '設定').findIndex(function (r) { return r[0] === '待印開始日期' && !r[1]; });
+  if (i >= 0) sh.getRange(i + 2, 2, 1, 1).setValues([[now_().slice(0, 10)]]);
 }
 
 function tab_(ss, name, head) {
@@ -28,6 +35,8 @@ function tab_(ss, name, head) {
     sh.getRange(1, 1, sh.getMaxRows(), head.length).setNumberFormat('@');
     sh.getRange(1, 1, 1, head.length).setValues([head]);
     sh.setFrozenRows(1);
+  } else if (sh.getRange(1, head.length, 1, 1).getDisplayValues()[0][0] !== head[head.length - 1]) {
+    sh.getRange(1, 1, 1, head.length).setValues([head]); // 新版多出來的欄位補上標題
   }
   return sh;
 }
@@ -43,6 +52,7 @@ function rows_(ss, name) {
 
 function doGet(e) {
   return reply_(function () {
+    if (e && e.parameter && e.parameter.p) return pending_(SpreadsheetApp.getActiveSpreadsheet());
     const ss = SpreadsheetApp.getActiveSpreadsheet(), on = function (i) { return function (r) { return !r[i]; }; };
     const m = rows_(ss, '機台').filter(function (r) { return r[0] === String((e && e.parameter && e.parameter.m) || ''); })[0];
     return {
@@ -60,6 +70,59 @@ function doGet(e) {
   });
 }
 
+function now_() { return Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'yyyy-MM-dd HH:mm:ss'); }
+
+/** 待印：只讀入庫紀錄，絕不寫回去。編號＝入表時間＋同一秒的第幾筆，改數量不會變成新的一筆 */
+function pending_(ss) {
+  const set = {};
+  rows_(ss, '設定').forEach(function (r) { set[r[0]] = r[1]; });
+  const url = set['入庫試算表網址'] || '', id = (/\/d\/([\w-]+)/.exec(url) || [])[1] || url;
+  if (!id) return { ok: true, pend: null };
+  const from = String(set['待印開始日期'] || '').replace(/\//g, '-').replace(/-(\d)(?=-|$)/g, '-0$1');
+  if (!/^20\d\d-\d\d-\d\d$/.test(from)) return { ok: true, pend: null, pendErr: '「設定」分頁的待印開始日期要寫成 2026-12-24' };
+  let data, stamps, start;
+  try {
+    const sh = SpreadsheetApp.openById(id).getSheetByName(INTAKE_TAB), last = sh.getLastRow();
+    if (last < 2) return { ok: true, pend: [] };
+    start = Math.max(2, last - INTAKE_ROWS + 1);
+    data = sh.getRange(start, 1, last - start + 1, 15).getDisplayValues();
+    stamps = sh.getRange(start, 1, last - start + 1, 1).getValues();
+  } catch (err) { return { ok: true, pend: null, pendErr: String((err && err.message) || err) }; }
+
+  const done = {}, skip = {};
+  rows_(ss, '入庫已印').forEach(function (r) {
+    if (r[3] === '列印') done[r[1]] = (done[r[1]] || 0) + (Number(r[2]) || 0); else skip[r[1]] = r[3] === '不用印';
+  });
+  const nth = {}, out = [], n = function (x) { return Number(String(x).replace(/,/g, '')) || 0; };
+  let first = '';
+  data.forEach(function (r, i) {
+    const d = stamps[i][0];
+    if (!(d instanceof Date) || isNaN(d)) return;
+    const at = Utilities.formatDate(d, 'Asia/Ho_Chi_Minh', 'yyyy-MM-dd HH:mm:ss');
+    if (!first) first = at;
+    nth[at] = (nth[at] || 0) + 1;
+    if (start > 2 && at === first) return; // 這一秒可能被切掉一半，編號會錯
+    if (at.slice(0, 10) < from || r[10].trim() !== INTAKE_CUSTOMER) return;
+    const key = at + '#' + nth[at], total = n(r[9]) || n(r[6]) * n(r[7]) + n(r[8]), got = done[key] || 0;
+    if (total - got <= 0 || skip[key]) return;
+    out.push([key, r[1], r[2], r[3], r[4], r[5], n(r[6]), n(r[7]), n(r[8]), total, r[11], r[12], r[14], got]);
+  });
+  return { ok: true, pend: out, more: start > 2 && first.slice(0, 10) >= from };
+}
+
+// 每次列印扣多少、哪筆不用印。編號重複的不再寫，重傳不會多扣
+function saveDone_(ss, items) {
+  const sh = tab_(ss, '入庫已印', TABS.入庫已印), have = col_(sh, 1), out = [];
+  items.forEach(function (x) {
+    const kind = { print: '列印', skip: '不用印', unskip: '復原' }[x.type], o = x.o || {};
+    if (!kind || have[x.id]) return;
+    have[x.id] = true;
+    const q = x.type === 'print' && Number(o.un) !== 4 ? Number(o.qty) * Number(o.cnt) + (Number(o.loose) || 0) : 0;
+    out.push([x.id, x.src, q, kind, x.time]);
+  });
+  append_(sh, out);
+}
+
 function doPost(e) {
   return reply_(function () {
     const b = JSON.parse(e.postData.contents), items = b.items || [];
@@ -69,7 +132,8 @@ function doPost(e) {
     lock.waitLock(20000);
     try {
       const ss = SpreadsheetApp.getActiveSpreadsheet();
-      saveLogs_(ss, items.filter(function (x) { return x.type !== 'color'; }));
+      saveDone_(ss, items.filter(function (x) { return x.src; }));
+      saveLogs_(ss, items.filter(function (x) { return ['color', 'skip', 'unskip'].indexOf(x.type) < 0; }));
       saveColors_(ss, items.filter(function (x) { return x.type === 'color'; }));
       const conflict = touchMachine_(ss, b);
       SpreadsheetApp.flush();
@@ -105,7 +169,7 @@ function saveLogs_(ss, items) {
       const o = x.o || {}, unit = { 1: 'yd', 2: 'M', 4: 'mm' }[o.un] || '';
       const from = x.from ? x.machine + x.from : '', to = x.from ? x.machine + (Number(x.from) + Number(x.count) - 1) : '';
       const df = (o.df || []).filter(function (d) { return d[0]; }).map(function (d) { return d[0].split('|').join('+') + (d[1] ? ' × ' + d[1] : ' × 整箱'); }).join('、');
-      out.push([x.id, x.time, { print: '列印', reprint: '補印', tune: '微調' }[x.type] || x.type, x.machine, o.met, x.spec, o.color, o.k, o.cls, o.len, unit, o.qty, o.cnt, o.loose, o.remark, df, x.count, from, to, x.note, x.device, now]);
+      out.push([x.id, x.time, { print: '列印', reprint: '補印', tune: '微調' }[x.type] || x.type, x.machine, o.met, x.spec, o.color, o.k, o.cls, o.len, unit, o.qty, o.cnt, o.loose, o.remark, df, x.count, from, to, x.note, x.device, now, x.src]);
       if (x.type === 'print') combos[[o.met, o.color, o.cls, o.len, o.un].join('\t')] = true;
     });
     append_(sh, out);

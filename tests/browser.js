@@ -2,13 +2,13 @@
 const http = require('http'), fs = require('fs'), path = require('path'), pp = require('puppeteer-core'), fake = require('./fake-gas.js');
 const ROOT = path.join(__dirname, '..'), TYPE = { html: 'text/html', js: 'text/javascript', json: 'application/json', svg: 'image/svg+xml' };
 const CHROME = process.env.CHROME || ['C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe'].find(fs.existsSync);
-exports.start = async seed => {
-  const gas = fake(seed), ctl = { down: false, loseReply: false, posts: 0 };
+exports.start = async (seed, intake) => {
+  const gas = fake(seed, intake), ctl = { down: false, loseReply: false, posts: 0 };
   const web = http.createServer((q, r) => { let f = decodeURIComponent(q.url.split('?')[0]).slice(1) || 'index.html'; f = path.join(ROOT, f); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': TYPE[f.split('.').pop()] || 'text/plain' }); r.end(fs.readFileSync(f)); });
   const api = http.createServer((q, r) => {
     if (ctl.down) return q.socket.destroy();
     let b = ''; q.on('data', c => b += c).on('end', () => {
-      const out = q.method === 'POST' ? (ctl.posts++, gas.post(b)) : gas.get(new URL(q.url, 'http://x').searchParams.get('m'));
+      const out = q.method === 'POST' ? (ctl.posts++, gas.post(b)) : /[?&]p=1/.test(q.url) ? gas.pend() : gas.get(new URL(q.url, 'http://x').searchParams.get('m'));
       if (ctl.loseReply && q.method === 'POST') return q.socket.destroy(); // 寫進去了，但回覆斷掉
       r.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }); r.end(JSON.stringify(out));
     });
@@ -31,7 +31,7 @@ exports.start = async seed => {
   const click = (p, q) => p.$eval(q, e => e.click());
   const val = (p, q, v) => p.$eval(q, (e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, v);
   const txt = (p, q) => p.$eval(q, e => e.textContent);
-  const go = async p => { const n = await p.evaluate(() => window.prints); await click(p, '#print'); await p.waitForFunction(n => window.prints > n, {}, n); await p.waitForFunction(() => document.querySelector('#toast').className === 'on'); };
+  const go = async p => { const n = await p.evaluate(() => { document.querySelector('#toast').className = ''; return window.prints; }); await click(p, '#print'); await p.waitForFunction(n => window.prints > n, {}, n); await p.waitForFunction(() => document.querySelector('#toast').className === 'on'); };
   const synced = p => p.waitForFunction(() => /已同步/.test(document.querySelector('#sync').textContent));
   const stop = async () => { await br.close(); web.closeAllConnections(); api.closeAllConnections(); web.close(); api.close(); };
   return { gas, ctl, br, errors, url, apiUrl, open, setup, part, click, val, txt, go, synced, stop };

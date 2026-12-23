@@ -1,0 +1,39 @@
+const test = require('node:test'), A = require('node:assert/strict'), I = require('../js/intake.js'), fake = require('./fake-gas.js'), seed = require('./fixture.js'), rows = require('./intake-fixture.js');
+const K = '2026-12-23 09:00:00#1', o = (qty, cnt, loose = '', un = 1) => ({ met: 'C0500B1NNN1', color: 'A170', cls: '1', len: '27.5', un, qty, cnt, loose, df: [] });
+const pr = (n, x, src = K) => ({ id: 'P-CZ' + n, type: 'print', machine: 'CZ', from: n, count: 1, time: '2026-12-23 12:00:00', o: x, src });
+const post = (g, items) => { const r = g.post({ machine: 'CZ', device: 'd', last: 1, items }); A.equal(r.ok, true, r.error); return r; };
+const get = (g, k = K) => g.pend().pend.find(r => r[0] == k);
+test('碼長、品質、不良原因的寫法', () => {
+  for (const [x, len, un] of [['27.5 YD (25M)', '27.5', 1], ['55 YD (50M)', '55', 1], ['1375Y', '1375', 1], ['225 M', '225', 2], ['73M', '73', 2], ['20 MM', '20', 4], ['', '', 0], ['abc', '', 0]]) A.deepEqual(I.parseLen(x), { len, un }, x);
+  const c = ['AAA01']; A.equal(I.parseReason('A2-AAA01-沾污Đai dơ', 'A2', c), 'AAA01'); A.equal(I.parseReason('XVN', 'A1', c), ''); A.equal(I.parseReason('DAI VANG', 'A3', c), 'DAI VANG'); A.equal(I.parseReason('', 'A3', c), '');
+});
+test('還差的卷數換成箱數', () => {
+  for (const [a, w] of [[[33, 10, 3], ['10', 3, '3']], [[5, 0, 0], ['5', 1, '']], [[3, 10, 3], ['3', 1, '']], [[13, 10, 3], ['10', 1, '3']], [[30, 10, 3], ['10', 3, '']], [[0, 10, 3], ['', 1, '']]]) { const r = I.boxesFor(...a); A.deepEqual([r.qty, r.cnt, r.loose], w); }
+});
+test('建議料號', () => {
+  const P = ['C0250A1NNN1', 'C0250A1NNNX', 'C0250AANNN1', 'C0250A1FNN1', 'C0250A1N9S1023524', 'C1000A1NNN2', 'C1000A1NNN1', 'C0500B1YNN2', 'C0500B1NNN1', 'C0250A4NNN1'].map(m => ({ m, combos: [] })), s = (type, spec) => I.suggest({ type, spec, color: 'A170', len: '25 YD' }, P);
+  A.deepEqual(s('NY', '25A'), ['C0250A1NNN1', 'C0250A1NNNX']); A.deepEqual(s('TN', '25A'), ['C0250AANNN1']); A.deepEqual(s('NY', '25AFR'), ['C0250A1FNN1']); A.deepEqual(s('NY', '100AZ'), ['C1000A1NNN2']); A.deepEqual(s('NY', '100A'), ['C1000A1NNN1']); A.equal(s('NY', '50B-Y2')[0], 'C0500B1YNN2'); A.deepEqual(s('NY', '25S'), ['C0250A4NNN1']); A.deepEqual(s('NY', 'N107A'), []); A.deepEqual(s('NY', ''), []);
+});
+test('只列內銷倉、開始日期以後的', () => {
+  const g = fake(seed, rows()); A.deepEqual(g.pend().pend.map(r => r[0]), [K, '2026-12-23 09:00:00#2', '2026-12-23 10:00:00#1', '2026-12-23 11:00:00#1']); A.equal(get(g)[9], 33);
+});
+test('加減對比；重傳不多扣；印滿就消失；改數量不會變新的', () => {
+  const g = fake(seed, rows()); post(g, [pr(1, o('10', 2))]); post(g, [pr(1, o('10', 2))]); A.equal(get(g)[13], 20);
+  post(g, [pr(2, o('500', 1, '', 4))]); A.equal(get(g)[13], 20, '片數不扣卷數');
+  post(g, [pr(3, o('10', 1, '3'))]); A.equal(get(g), undefined);
+  g.intake[3][9] = '40'; A.equal(get(g)[9] - get(g)[13], 7); A.equal(g.rows('列印紀錄2026')[0][22], K); A.equal(g.wrote(), 0);
+});
+test('不用印、復原', () => {
+  const g = fake(seed, rows()), s = (id, type) => ({ id, type, src: K, time: 'x' }); post(g, [s('a', 'skip')]); A.equal(get(g), undefined); post(g, [s('b', 'unskip')]); A.ok(get(g)); post(g, [s('a', 'skip')]); A.ok(get(g), '重傳舊的不能蓋掉復原'); A.equal(g.rows('列印紀錄2026').length, 0);
+});
+test('超過 3,000 筆：編號不變，切到一半的那一秒不列', () => {
+  const r = Array.from({ length: 3500 }, (_, i) => rows.row(new Date(Date.UTC(2026, 11, 2) + Math.floor(i / 3) * 60000).toISOString().slice(0, 19).replace('T', ' '), 'NY', '25A', 'A170', 'A1', '27.5 YD', 10, 1, 0)), all = fake(seed, r.slice(0, 2999)).pend(), cut = fake(seed, r).pend();
+  A.equal(all.more, false); A.equal(cut.more, true); A.ok(cut.pend.length >= 2997); const keys = new Set(all.pend.map(x => x[0])); A.ok(cut.pend.filter(x => x[0] <= all.pend.at(-1)[0]).every(x => keys.has(x[0]))); A.equal(new Set(cut.pend.map(x => x[0])).size, cut.pend.length);
+});
+test('沒設定、日期寫錯、沒權限都有說明', () => {
+  const none = fake(seed); A.equal(none.pend().pend, null);
+  const g = fake(seed, rows()), S = g.tabs['設定'].d; S[2][1] = '2026/12/1'; A.equal(g.pend().pend.length, 4); S[2][1] = '下週'; A.match(g.pend().pendErr, /待印開始日期/); S[2][1] = '2026-12-01'; S[1][1] = 'OTHER'; A.match(g.pend().pendErr, /no access/); A.ok(g.get('CZ').lists.parts.length);
+});
+test('舊的試算表重跑 setup 會補欄位、不蓋設定', () => {
+  const g = fake(seed, rows()), h = g.tabs['列印紀錄2026'] || (post(g, [pr(1, o('1', 1))]), g.tabs['列印紀錄2026']); h.d[0].length = 22; g.setup(); A.equal(h.d[0][22], '入庫編號'); A.equal(g.tabs['設定'].d[2][1], '2026-12-01'); A.equal(g.tabs['設定'].d.length, 3);
+});

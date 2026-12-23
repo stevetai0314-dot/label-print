@@ -65,6 +65,7 @@
     if (!o.met) m.push('part');
     if (!o.color) m.push('color'); else if (o.color == 'D000' && !o.k) m.push('kn');
     if (!(+o.len > 0)) m.push('len');
+    if (!/^\d$/.test(o.cls)) m.push('cls');
     if (!isInt(o.qty)) m.push(o.un == 4 ? 'pcs' : 'qty');
     if (o.loose && !isInt(o.loose)) m.push('lbad'); else if (o.loose && o.df.some(d => d[0] && d[1])) m.push('split');
     for (const d of o.df) {
