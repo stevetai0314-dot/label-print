@@ -31,7 +31,7 @@ test('待印清單', { timeout: 80000 }, async t => {
     });
     await t.test('對不出料號會說', async () => { await click(p, row('2026-12-23 11:00:00#1')); A.match(await txt(p, '#from'), /對不出/); A.equal(await txt(p, '#sl'), '73 M'); });
     await t.test('點選料號就記住，不用印；下次排第一個，但不自動選', async () => {
-      const k = '2026-12-23 11:00:00#1', logs = T.gas.rows('列印紀錄2026').length;
+      await p.evaluate(() => { window.prints = 0; }); const k = '2026-12-23 11:00:00#1', logs = T.gas.rows('列印紀錄2026').length;
       T.ctl.down = true; await click(p, row(k)); await T.part(p, 'C0250AANNN1'); await p.waitForFunction(() => /已記住/.test(document.querySelector('#toast').textContent));
       await click(p, '[data-ul]'); await click(p, row(k)); const first = () => p.evaluate(() => { const b = document.querySelector('#from [data-sg]'); return [b?.dataset.sg, /上次選/.test(b?.textContent), document.querySelector('#part').value]; });
       A.deepEqual(await first(), ['C0250AANNN1', true, '']);
@@ -39,10 +39,11 @@ test('待印清單', { timeout: 80000 }, async t => {
       await p.reload(); await p.waitForSelector('body[data-ready]'); await sync(); await click(p, row(k)); A.deepEqual(await first(), ['C0250AANNN1', true, '']);
       A.equal(T.gas.rows('列印紀錄2026').length, logs); A.equal(await p.evaluate(() => window.prints), 0); await click(p, '[data-ul]');
     });
-    await t.test('從入庫點進來，找料號不會出現無邊；自己印的還找得到', async () => {
+    await t.test('從入庫點進來，找料號不會出現無邊、高緯密、進口貨；自己印的還找得到', async () => {
       const find = async () => { await p.focus('#part'); await val(p, '#part', '25 ATN'); return p.$$eval('#pp button', e => e.map(b => b.textContent.match(/C\d{4}\w{6}/)[0])); };
-      await click(p, row('2026-12-23 11:00:00#1')); const a = await find(); A.ok(a.includes('C0250AANNN1')); A.ok(!a.includes('C0250AANNNX'));
+      await click(p, row('2026-12-23 11:00:00#1')); const a = await find(); A.ok(a.includes('C0250AANNN1')); A.ok(!a.includes('C0250AANNNX')); A.ok(!a.includes('C0250AANNNH')); A.ok(!a.includes('C0250AANNN5'));
       await click(p, '[data-ul]'); A.ok((await find()).includes('C0250AANNNX')); await click(p, '#clear');
+      await T.part(p, 'C0250AANNN5'); await click(p, '[data-color=A170]'); await click(p, '[data-len="27.5,1"]'); await val(p, '#qty', '20'); await go(p); const [z] = await readSheets(p); A.match(z.qr[0], /^C0250AANNN5;A170;1;27\.5;1;20;/); A.match(z.text, /25 ATN/); A.match(z.text, /(^|\n)5(\n|$)/); await T.synced(p); A.equal(T.gas.rows('列印紀錄2026').at(-1)[22] || '', '');
     });
     await t.test('斷網也能按不用印、可以復原', async () => {
       const k = '2026-12-23 11:00:00#1', b = `[data-sk="${k}"]`; T.ctl.down = true; await click(p, b); await p.waitForSelector(b + '[data-un]'); A.equal(await p.$eval('#from', e => e.hidden), true); await click(p, b); await p.waitForSelector(b + ':not([data-un])'); await click(p, b); await p.waitForSelector(b + '[data-un]');

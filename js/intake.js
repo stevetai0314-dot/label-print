@@ -34,6 +34,10 @@
 
   // 無邊（X、K）的訂單不會進 Google，從入庫來的一律不列無邊〔用戶 12/23〕
   const noEdge = m => 'XK'.includes(E.parts(m).end);
+  // 高緯密（H）只有尼龍有，而且入庫一定寫 N 開頭（N107A、N107B）；TN 沒有〔用戶 12/23〕
+  const isDense = r => r.type != 'TN' && /^N\d/i.test(String(r.spec).trim());
+  // 尾碼 5（進口回來的貨）也不從入庫印，自己選規格印〔用戶 12/23〕
+  const fits = (r, m) => !noEdge(m) && E.parts(m).end != '5' && (E.parts(m).end == 'H') == isDense(r);
   // 只列建議，不自動選。N107A＝高緯密、-T＝多次膠、-Y2＝耐酚黃、FR＝阻燃、MT＝M 帶（MA）
   function suggest(row, parts, max = 4) {
     const m = /^(N?)(\d+(?:\.\d+)?)([A-Z]+\d?)(?:-(\w+))?$/.exec(String(row.spec).toUpperCase().replace(/\s/g, ''));
@@ -44,12 +48,12 @@
     const face = az ? ['A1'] : { A: [tn ? 'AA' : 'A1'], B: [tn ? 'BA' : 'B1'], S: ['A4'], Y: ['B2'], C: ['C2'], C2: ['C2'], MT: ['MA'] }[f];
     if (!face) return [];
     for (const p of parts) {
-      if (noEdge(p.m)) continue;
+      if (!fits(row, p.m)) continue;
       const q = E.parts(p.m), sw = E.specText(p.m).split(' ')[0];
       if (sw != w || !face.includes(q.face) || (q.g != 'N' && q.z != 'N')) continue;
       if (az != E.faceText(p.m).startsWith('AZ')) continue;
       if (q.fn != (fr ? 'F' : { T: 'M', Y2: 'Y' }[tail] || 'N') || (tail == 'Y2' && q.end == '1')) continue;
-      if (dense && q.end != 'H') continue;
+      if (dense && q.end != 'H') continue; // TN 寫 N 開頭：看不懂，不亂猜
       let n = { 1: 8, 2: 8, H: 2 }[q.end] || 0;
       if (p.combos.some(c => (c[0] == row.color || (c[0] == 'D000' && row.special)) && +c[2] == +len.len && c[3] == len.un)) n += 6;
       out.push([n + Math.min(p.combos.length, 30) / 100, p.m]);
@@ -77,6 +81,6 @@
   // 同一種入庫寫法的名字，例如 TN 305B-E
   const specKey = r => (String(r.type || '').trim() + ' ' + String(r.spec || '').replace(/\s/g, '')).toUpperCase().trim();
   const left = r => (+r[F.total] || 0) - (+r[F.printed] || 0);
-  const api = { obj, specKey, noEdge, parseLen, parseReason, boxesFor, parseColor, suggest, applyQueue, rolls, left, GRADE };
+  const api = { obj, specKey, fits, parseLen, parseReason, boxesFor, parseColor, suggest, applyQueue, rolls, left, GRADE };
   if (typeof module == 'object' && module.exports) module.exports = api; else root.Intake = api;
 })(typeof self != 'undefined' ? self : this);

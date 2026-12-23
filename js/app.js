@@ -193,7 +193,7 @@
     const df = blank().df; if (why) df[0] = [why, ''];
     load({ ...blank(), color: c.color, k: c.k, ...l, cls: I.GRADE[r.grade] || '', ...I.boxesFor(I.left(z), num(r.per), num(r.box)), df });
     link = { ...r, left: I.left(z), c, l, sug: I.suggest({ ...r, color: c.color, special: c.color == 'D000' }, IDX.map(x => ({ m: x.m, combos: P[x.m].combos }))) };
-    link.last = learnedFor(I.specKey(r)); if (!P[link.last] || I.noEdge(link.last)) link.last = ''; // 停用的、無邊的不建議
+    link.last = learnedFor(I.specKey(r)); if (!P[link.last] || !I.fits(r, link.last)) link.last = ''; // 停用的、無邊的、高緯密對不上的不建議
     if (link.last) link.sug = [link.last, ...link.sug.filter(m => m != link.last)];
     if (c.isNew) $('#k').value = r.color;
     paint(); $('#form').scrollTop = 0; ($('#from [data-sg]') || $('#part')).focus();
@@ -224,7 +224,7 @@
   const blue = x => `<span style="color:var(--dye);font-weight:700">${x}</span>`;
   popup($('#part'), $('#pp'), v => {
     const q = nrm(v), sc = x => x.q == q ? 0 : x.q.startsWith(q) ? 1 : x.m.includes(q) ? 2 : 9;
-    return IDX.filter(x => !link || !I.noEdge(x.m)).map(x => [sc(x), x]).filter(a => a[0] < 9).sort((a, b) => a[0] - b[0] || (q ? a[1].q.length - b[1].q.length : 0) || b[1].n - a[1].n).slice(0, 40).map(([, x]) => ({ m: x.m, h: `<b>${esc(x.z)}</b><span>${esc(x.m)}　${desc(x.m)}</span>` }));
+    return IDX.filter(x => !link || I.fits(link, x.m)).map(x => [sc(x), x]).filter(a => a[0] < 9).sort((a, b) => a[0] - b[0] || (q ? a[1].q.length - b[1].q.length : 0) || b[1].n - a[1].n).slice(0, 40).map(([, x]) => ({ m: x.m, h: `<b>${esc(x.z)}</b><span>${esc(x.m)}　${desc(x.m)}</span>` }));
   }, r => pick(r.m));
   popup($('#k'), $('#kp'), v => {
     const q = nrm(v), z = k => { const n = nrm(k); return n == q ? 0 : n.startsWith(q) ? 1 : 2; }, nk = v.trim().toUpperCase();
