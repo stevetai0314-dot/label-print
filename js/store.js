@@ -1,0 +1,82 @@
+// 電腦裡的資料：設定、清單、列印紀錄、待上傳。用 IndexedDB，兩個視窗同時印也不會拿到同一號。
+(function (root) {
+  const NAME = 'label-print', KEEP = 3000;
+  const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  const done = tx => new Promise((ok, no) => { tx.oncomplete = () => ok(); tx.onabort = tx.onerror = () => no(tx.error || new Error('aborted')); });
+
+  async function openStore() {
+    const o = indexedDB.open(NAME, 1);
+    o.onupgradeneeded = () => {
+      const d = o.result;
+      d.createObjectStore('kv');
+      d.createObjectStore('queue', { keyPath: 'id' });
+      d.createObjectStore('rec', { keyPath: 'seq', autoIncrement: true });
+    };
+    const db = await req(o);
+    db.onversionchange = () => db.close();
+
+    const get = k => req(db.transaction('kv').objectStore('kv').get(k));
+    async function set(k, v) { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); await done(tx); }
+
+    // 扣號碼、存紀錄、排入待上傳：三件事一起成功或一起失敗
+    async function commitPrint(rec) {
+      const tx = db.transaction(['kv', 'queue', 'rec'], 'readwrite', { durability: 'strict' }), fin = done(tx);
+      fin.catch(() => {});
+      const kv = tx.objectStore('kv'), cfg = await req(kv.get('cfg'));
+      if (!cfg || !cfg.machine || !(cfg.next > 0)) { tx.abort(); throw new Error('no-setup'); }
+      const last = cfg.machine + (cfg.next + rec.count - 1);
+      if (last.length > 10) { tx.abort(); throw new Error('code-too-long'); }
+      const r = { ...rec, type: 'print', machine: cfg.machine, from: cfg.next, id: 'P-' + cfg.machine + cfg.next, device: cfg.device };
+      kv.put({ ...cfg, next: cfg.next + rec.count }, 'cfg');
+      tx.objectStore('queue').put(r);
+      const rs = tx.objectStore('rec');
+      const seq = await req(rs.add(r));
+      if (seq > KEEP) rs.delete(IDBKeyRange.upperBound(seq - KEEP));
+      await fin;
+      return r;
+    }
+    async function enqueue(item) {
+      const cfg = await get('cfg') || {};
+      const r = { machine: cfg.machine, device: cfg.device, ...item, id: item.type + '-' + crypto.randomUUID() };
+      const tx = db.transaction('queue', 'readwrite'); tx.objectStore('queue').put(r); await done(tx);
+      return r;
+    }
+    const pending = n => req(db.transaction('queue').objectStore('queue').getAll(null, n));
+    const pendingCount = () => req(db.transaction('queue').objectStore('queue').count());
+    async function ack(ids) { const tx = db.transaction('queue', 'readwrite'); ids.forEach(i => tx.objectStore('queue').delete(i)); await done(tx); }
+    async function recent(n) {
+      const out = [], c = db.transaction('rec').objectStore('rec').openCursor(null, 'prev');
+      return new Promise((ok, no) => {
+        c.onerror = () => no(c.error);
+        c.onsuccess = () => { const k = c.result; if (k && out.length < n) { out.push(k.value); k.continue(); } else ok(out); };
+      });
+    }
+    // 號碼只能往前，不能退回已用過的
+    async function setup({ api, machine, next, device }) {
+      const tx = db.transaction('kv', 'readwrite'), fin = done(tx), kv = tx.objectStore('kv');
+      fin.catch(() => {});
+      const old = await req(kv.get('cfg'));
+      if (old && old.machine == machine && next < old.next) { tx.abort(); throw new Error('number-back'); }
+      const cfg = { api, machine, next, device: device || (old && old.device) || crypto.randomUUID() };
+      kv.put(cfg, 'cfg'); await fin;
+      return cfg;
+    }
+    async function exportAll() {
+      const kv = {};
+      for (const k of ['cfg', 'lists', 'tune']) kv[k] = await get(k);
+      return { app: NAME, at: new Date().toISOString(), kv, queue: await pending(), rec: (await recent(KEEP)).reverse() };
+    }
+    async function importAll(b) {
+      if (!b || b.app != NAME || !b.kv || !b.kv.lists || !Array.isArray(b.queue) || !Array.isArray(b.rec)) throw new Error('bad-backup');
+      if (await get('cfg')) throw new Error('already-setup'); // 使用中的電腦不可以被舊備份蓋掉
+      const tx = db.transaction(['kv', 'queue', 'rec'], 'readwrite');
+      for (const k of ['lists', 'tune']) if (b.kv[k]) tx.objectStore('kv').put(b.kv[k], k);
+      b.queue.forEach(q => tx.objectStore('queue').put(q));
+      b.rec.forEach(({ seq, ...r }) => tx.objectStore('rec').add(r));
+      await done(tx);
+      return b.kv.cfg || null; // 交給設定畫面，請人核對最後一張標籤
+    }
+    return { get, set, commitPrint, enqueue, pending, pendingCount, ack, recent, setup, exportAll, importAll };
+  }
+  root.openStore = openStore;
+})(self);

@@ -1,0 +1,410 @@
+// 操作畫面
+(async () => {
+  const E = Engine, { nrm, eye, isInt, UNIT } = E;
+  const $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAll(q)];
+  const esc = x => String(x ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
+  const ROWS = [...Array(E.MAX_DEFECTS).keys()], FULL = { A170: '170', A990: '990' };
+  const t = (k, ...a) => X[k][lang].replace(/\{(\d)\}/g, (_, i) => a[i]);
+  const unit = o => o.un == 4 ? ' pcs' : ' r';
+  const today = () => new Date().toLocaleDateString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit' });
+  const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+  const blank = () => ({ met: '', color: '', k: '', len: '', un: 0, cls: '1', qty: '', cnt: 1, loose: '', remark: '', df: ROWS.map(() => ['', '']) });
+
+  const db = await openStore();
+  let lang = +(await db.get('lang') || 0), cfg = await db.get('cfg'), lists = await db.get('lists'), tune = await db.get('tune') || {};
+  let s = blank(), rec = [], at = '', tight = false, net = 'up', wait = 0, conflict = !!(await db.get('conflict')), draft = null, printing = false;
+  const code = n => cfg.machine + n;
+
+  /* ---------- 清單 ---------- */
+  let P, IDX, KS, GEN, WHITE, LENS, DEF, DQ;
+  const plain = x => E.bare(x).toUpperCase().replace(/[^\x20-\x7e]/g, '').trim();
+  function useLists(l) {
+    E.setFaces(Object.fromEntries((l?.faces || [])));
+    P = Object.fromEntries((l?.parts || []).filter(p => p[0].length >= 11).map(([m, inch]) => [m, { inch, combos: [] }]));
+    (l?.combos || []).forEach(([m, ...c]) => P[m]?.combos.push(c));
+    IDX = Object.keys(P).map(m => { const z = E.specText(m); return { m, z, q: nrm(z), n: P[m].combos.length }; });
+    const cs = l?.colors || [];
+    GEN = [...new Set([...cs.filter(c => c[1] == '一般色').map(c => c[0]), 'A170', 'A990'])].filter(c => c != 'D000').sort();
+    KS = cs.filter(c => c[1] != '一般色').map(c => c[0]);
+    WHITE = new Set(cs.filter(c => c[2]).map(c => c[0]));
+    LENS = (l?.lens || []).map(x => x[0] + ',' + x[1]);
+    DEF = l?.defects || [];
+    DQ = DEF.map(d => [d, nrm(plain(d[0] + ' ' + d[2]))]);
+    Label.setDefectNames(Object.fromEntries(DEF.map(([c, z, v]) => [c, [z, v]])));
+  }
+  useLists(lists);
+  const isWhite = o => WHITE.has(o.color == 'D000' ? o.k : o.color);
+  const combos = m => P[m]?.combos || [];
+  const spec = m => m ? E.specText(m) : '';
+
+  const FN = { F: ['阻燃', 'chống cháy'], W: ['高周波', 'cao tần'], S: ['抗靜電', 'chống tĩnh điện'], L: ['耐加硫', 'chịu lưu hóa'], M: ['多次膠', 'nhiều lớp keo'] };
+  function desc(m) {
+    const p = E.parts(m), o = [];
+    o.push({ A1: ['一般勾', 'gai thường'], B1: ['一般毛', 'lông thường'], AA: ['TN 勾', 'gai TN'], BA: ['TN 毛', 'lông TN'] }[p.face]);
+    o.push(m.slice(5, 11) == 'A1NNN2' ? ['兩邊有勾、中間沒勾', 'gai hai bên, giữa không gai'] : { 1: ['有邊', 'có biên'], X: ['無邊', 'không biên'], H: ['高緯密', 'mật độ cao'], K: ['高緯密、無邊', 'mật độ cao, không biên'], 5: ['進口回來的貨', 'hàng nhập về'] }[p.end]);
+    o.push(p.fn == 'Y' ? (p.end == '1' ? ['抗 QUV 黃變', 'chống vàng QUV'] : ['耐酚黃', 'chống vàng phenol']) : FN[p.fn]);
+    if (p.g != 'N' && p.z != 'N') o.push(['自黏膠 ' + m.slice(7, 10), 'keo dán ' + m.slice(7, 10)]);
+    return o.filter(Boolean).map(x => x[lang]).join('、');
+  }
+
+  /* ---------- 標籤預覽 ---------- */
+  const nd = () => E.defects(s).length;
+  const opts = (o, qty, c, date) => ({ qty, code: c, date: date || today(), white: isWhite(o), inch: o.inch ?? P[o.met]?.inch, tune: draft || tune });
+  function preview() {
+    const ready = !E.missing(s).length, split = isInt(s.loose) && nd() < 2;
+    const a = Label.buildLabel(s, { ...opts(s, s.qty, code(cfg.next)), qr: ready });
+    tight = a.tight; $('#label').replaceChildren(a.el);
+    let second = null;
+    if (split) {
+      second = Label.buildLabel(s, { ...opts(s, s.loose, code(cfg.next + s.cnt)), qr: ready }).el;
+      second.querySelector('[data-f=qty]').dataset.f = 'loose';
+    } else if (nd() > 1) second = Label.buildDefectLabel(s, opts(s, s.qty));
+    $('#label2').replaceChildren(...(second ? [second] : []));
+    $('#labs').className = second ? 'two' : '';
+    $('[data-t=l1]').textContent = split ? t('lf') + ' × ' + s.cnt : t('l1');
+    $('[data-t=l2]').textContent = split ? t('ll') + ' × 1' : t('l2');
+    mark(); return split;
+  }
+  const mark = () => $$('#side .c').forEach(c => c.classList.toggle('at', !!at && c.dataset.f == at));
+
+  /* ---------- 表單 ---------- */
+  function missing() {
+    const g = Math.abs(E.defectGap(s)) + unit(s), m = E.missing(s).map(k => t(k) + (k == 'short' || k == 'more1' ? g : ''));
+    if (!m.length && tight) m.push(t('tight'));
+    return m;
+  }
+  const qtyLine = o => o.qty + unit(o) + (o.cnt > 1 || o.loose ? ' × ' + o.cnt : '') + (o.loose ? ' ＋ ' + o.loose + unit(o) + ' × 1' : '');
+  function live() {
+    if (!cfg) return;
+    const split = preview(), so = $('#so'), sl = $('#sl'), dk = s.color == 'D000', n = E.labelCount(s);
+    so.textContent = !s.color ? t('nos') : dk ? s.k || t('nok') : FULL[s.color] || s.color;
+    so.className = !s.color || (dk && !s.k) ? 'no' : isWhite(s) ? 'w' : '';
+    sl.textContent = +s.len > 0 ? s.len + ' ' + UNIT[s.un] : t('nos'); sl.className = +s.len > 0 ? '' : 'no';
+    const m = missing(), b = $('#print');
+    b.className = m.length ? 'no' : '';
+    b.innerHTML = m.length ? esc(t('need') + m.join('、')) : `${t('print')} ${n}${t('sheets')}${nd() > 1 ? t('plus') + s.cnt + t('sheets') : ''}<small>${code(cfg.next)}${n > 1 ? ' ～ ' + code(cfg.next + n - 1) : ''}　F9</small>`;
+    const sum = s.df.reduce((a, d) => a + (+d[1] || 0), 0), g = E.defectGap(s), dn = $('#dn');
+    dn.textContent = s.df.some(d => d[0] && d[1]) ? t('sum') + sum + ' / ' + s.qty + unit(s) + (g ? '　' + t(g > 0 ? 'short' : 'more1') + Math.abs(g) + unit(s) : '　✓') : '';
+    dn.className = 'n' + (g ? ' warn' : ' good');
+    $$('[data-q2]').forEach(i => i.placeholder = nd() > 1 || s.df.some(d => d[1]) ? (g > 0 ? t('left') + g : t('qty')) : t('whole'));
+    const big = isInt(s.qty) && split && +s.loose >= +s.qty, qs = $('#qs');
+    qs.className = 'n' + (big ? ' warn' : '');
+    qs.textContent = big ? t('big') : isInt(s.qty) && n > 1 ? `${qtyLine(s)}　＝　${n}${t('sheets')}，${t('tot')}${s.qty * s.cnt + (+s.loose || 0)}${unit(s)}` : t('each');
+  }
+  function status() {
+    $('#mc').textContent = cfg?.machine || '–'; $('#nx').textContent = cfg ? code(cfg.next) : '–';
+    const b = $('#sync');
+    b.textContent = !cfg?.api ? t('noapi') : net == 'off' ? t('off') + wait : wait ? t('up') + wait : t('on');
+    b.className = !cfg?.api || net == 'off' ? 'off' : '';
+    $('#bars').innerHTML = conflict ? `<div class="bar">${t('conflict')}</div>` : '';
+  }
+  function paint() {
+    const cs = combos(s.met);
+    $$('[data-t]').forEach(e => e.textContent = t(e.dataset.t)); $$('[data-l]').forEach(b => b.classList.toggle('on', +b.dataset.l == lang));
+    document.documentElement.lang = lang ? 'vi' : 'zh-Hant';
+    status();
+    $('#part').placeholder = t('ph'); $('#k').placeholder = t('kph');
+    $('#pn').textContent = s.met ? `${s.met}　${desc(s.met)}　｜　${t('un')}` : '';
+    const own = new Set(cs.map(c => c[0]));
+    const cb = c => `<button data-color="${esc(c)}" class="${WHITE.has(c) ? 'w ' : ''}${s.color == c ? 'on ' : ''}${own.size && !own.has(c) ? 'un' : ''}">${c == 'D000' ? 'D000 ' + t('sp') : FULL[c] || esc(c)}</button>`;
+    const rest = GEN.filter(c => !FULL[c]);
+    $('#colors').innerHTML = [Object.keys(FULL), rest.filter(c => c[0] == 'C'), rest.filter(c => c[0] != 'C'), ['D000']].filter(l => l.length).map(l => `<div class="ch md">${l.map(cb).join('')}</div>`).join('');
+    $('#kb').hidden = s.color != 'D000';
+    const seen = cs.some(c => c[0] == s.color && c[2] == s.len && c[3] == s.un), like = s.k ? KS.filter(x => x != s.k && eye(x) == eye(s.k)) : [];
+    $('#cn').className = 'n warn';
+    $('#cn').textContent = [like.length ? t('look') + like.join('、') : '', s.met && s.color && s.len && !seen ? t('odd') : ''].filter(Boolean).join('　');
+    const near = new Set(cs.filter(c => !s.color || c[0] == s.color).map(c => c[2] + ',' + c[3])), top = ['25', '50', '27.5', '55'];
+    const pos = l => { const n = top.indexOf(l.split(',')[0]); return n < 0 ? 9 : n; };
+    const lb = l => { const [a, u] = l.split(','); return `<button data-len="${esc(l)}" class="${$('#lo').hidden && s.len == a && s.un == u ? 'on ' : ''}${near.size && !near.has(l) ? 'un' : ''}">${esc(a)}</button>`; };
+    $('#lens').innerHTML = [['1', 'yd'], ['2', 'me'], ['4', 'mi']].map(([u, k]) => {
+      const l = LENS.filter(x => x.endsWith(',' + u)).sort((a, b) => (u != '4' ? pos(a) - pos(b) : 0) || parseFloat(a) - parseFloat(b));
+      return `<div class="ch md"><span>${t(k)}</span>${l.map(lb).join('')}${u == '4' ? `<button class="s ${$('#lo').hidden ? '' : 'on'}" style="margin-left:12px" data-lo>${t('oth')}…</button>` : ''}</div>`;
+    }).join('');
+    $('#clss').innerHTML = ['1', '2', '3', '7', '9', '0'].map(c => `<button data-cls="${c}" class="${s.cls == c ? 'on' : ''}">${c}</button>`).join('');
+    $('#ql').textContent = t(s.un == 4 ? 'pcs' : 'qty'); $$('.qu').forEach(e => e.textContent = unit(s).trim());
+    paintDefects(); paintRecent(); live();
+    if (!$('#tuner').hidden) paintTuner();
+  }
+  function paintRecent() {
+    $('#rl').innerHTML = rec.map((r, i) => `<div class="r"><button class="go" data-rec="${i}"><span class="big"><span>${esc(spec(r.o.met))}</span><span>${esc(E.colorText(r.o))}</span></span>${esc(r.o.len)} ${UNIT[r.o.un]}　${esc(qtyLine(r.o))}</button><small><span>${esc(r.time.slice(5, 16))}　${r.count}${t('sheets')}${E.defects(r.o).length ? '　' + t('def') : ''}</span><button data-re="${i}">${t('again')}</button></small></div>`).join('');
+  }
+  function load(o) {
+    s = { ...blank(), ...structuredClone(o) }; delete s.inch;
+    ROWS.forEach(i => s.df[i] ??= ['', '']);
+    $('#lo').hidden = true; $('#part').value = spec(s.met); $('#k').value = s.k; $('#qty').value = s.qty; $('#cnt').value = s.cnt; $('#loose').value = s.loose; $('#remark').value = s.remark;
+    $('#more').open = s.df.some(d => d[0]); $$('#defs input').forEach(i => i.value = ''); paint();
+  }
+  function setLen() {
+    const cs = combos(s.met).filter(c => !s.color || c[0] == s.color);
+    if (!cs.length || cs.some(c => c[2] == s.len && c[3] == s.un)) return;
+    const d = cs.find(c => c[2] == '27.5' && c[3] == '1') || cs[0];
+    s.len = d[2]; s.un = +d[3]; $('#lo').hidden = true;
+  }
+  function pick(m) {
+    s.met = m; $('#part').value = spec(m); $('#pp').hidden = true;
+    const c = [...new Set(combos(m).map(x => x[0]))];
+    if (!c.includes(s.color)) { s.color = c.length == 1 ? c[0] : ''; s.k = ''; $('#k').value = ''; }
+    setLen(); paint(); (s.color ? (s.color == 'D000' ? $('#k') : $('#qty')) : $('#colors button')).focus();
+  }
+
+  /* ---------- 下拉選單 ---------- */
+  function popup(inp, pop, rows, choose, emptyPicksNone) {
+    let i = 0, list = [];
+    const show = () => { list = rows(inp.value); i = emptyPicksNone && !inp.value.trim() ? -1 : 0; pop.innerHTML = list.map((r, j) => `<button type="button" tabindex="-1" data-j="${j}" class="${j == i ? 'at' : ''}">${r.h}</button>`).join('') || `<p>${t('none')}</p>`; pop.hidden = false; };
+    inp.addEventListener('input', show); inp.addEventListener('focus', () => { inp.select(); show(); }); 
+    // 用滑鼠點也要全選，不然新打的字會接在舊的後面
+    inp.addEventListener('mousedown', e => { e.preventDefault(); inp.focus(); inp.select(); if (pop.hidden) show(); }); inp.addEventListener('blur', () => setTimeout(() => pop.hidden = true, 130));
+    pop.addEventListener('mousedown', e => { e.preventDefault(); const b = e.target.closest('[data-j]'); if (b) choose(list[b.dataset.j]); });
+    inp.addEventListener('keydown', e => {
+      if (e.key == 'ArrowDown' || e.key == 'ArrowUp') { e.preventDefault(); i = Math.max(0, Math.min(list.length - 1, i + (e.key == 'ArrowDown' ? 1 : -1))); const bs = pop.querySelectorAll('[data-j]'); bs.forEach((b, j) => b.classList.toggle('at', j == i)); bs[i]?.scrollIntoView({ block: 'nearest' }); }
+      else if (e.key == 'Enter') { e.preventDefault(); if (!pop.hidden && list[i]) choose(list[i]); } else if (e.key == 'Escape') pop.hidden = true;
+    });
+  }
+  const blue = x => `<span style="color:var(--dye);font-weight:700">${x}</span>`;
+  popup($('#part'), $('#pp'), v => {
+    const q = nrm(v), sc = x => x.q == q ? 0 : x.q.startsWith(q) ? 1 : x.m.includes(q) ? 2 : 9;
+    return IDX.map(x => [sc(x), x]).filter(a => a[0] < 9).sort((a, b) => a[0] - b[0] || (q ? a[1].q.length - b[1].q.length : 0) || b[1].n - a[1].n).slice(0, 40).map(([, x]) => ({ m: x.m, h: `<b>${esc(x.z)}</b><span>${esc(x.m)}　${desc(x.m)}</span>` }));
+  }, r => pick(r.m));
+  popup($('#k'), $('#kp'), v => {
+    const q = nrm(v), z = k => { const n = nrm(k); return n == q ? 0 : n.startsWith(q) ? 1 : 2; }, nk = v.trim().toUpperCase();
+    const l = KS.filter(k => nrm(k).includes(q)).sort((a, b) => z(a) - z(b) || a.localeCompare(b, 'en', { numeric: true })).map(k => ({ k, h: `<b>${esc(k)}</b>` }));
+    if (q && !KS.some(k => nrm(k) == q)) l.push({ n: nk, h: blue(t('add') + esc(nk)) });
+    return l;
+  }, r => { if (r.n) return addColor(r.n); useColor(r.k); });
+  function useColor(k) { s.k = k; $('#k').value = k; $('#kp').hidden = true; paint(); $('#qty').focus(); }
+  $('#part').addEventListener('input', () => { if (s.met) { s.met = ''; $('#pn').textContent = ''; live(); } });
+  $('#k').addEventListener('input', () => { if (s.k) { s.k = ''; live(); } });
+
+  function dlg(h) { const d = $('#dlg'); d.innerHTML = h; d.oncancel = null; d.showModal(); return d; }
+  $('#dlg').addEventListener('click', e => { if (e.target.closest('[data-x]')) $('#dlg').close(); });
+  function addColor(n) {
+    const d = dlg(`<h2>${t('at')}</h2><input id="nk" maxlength="16" value="${esc(n)}" aria-label="${t('kn')}"><input id="nw" maxlength="40" placeholder="${t('who')}" aria-label="${t('who')}"><div class="n warn" id="ne"></div><div class="end"><button data-x>${t('cancel')}</button><button class="pri" id="ns">${t('save')}</button></div>`);
+    let ok = ''; $('#nw').focus();
+    $('#ns').onclick = async () => {
+      const k = $('#nk').value.trim().toUpperCase().replace(/[^\x20-\x7e]|[;=|]/g, ''), e = $('#ne'), dup = [...KS, ...GEN].find(x => nrm(x) == nrm(k)), who = $('#nw').value.trim();
+      if (!nrm(k)) return;
+      if (/ATN|BTN/.test(nrm(k))) return e.textContent = t('tn');
+      if (dup) { d.close(); if (GEN.includes(dup)) { s.color = dup; s.k = ''; paint(); } else useColor(dup); return toast(t('same') + dup); }
+      const dg = x => x.replace(/\D/g, ''), like = KS.filter(x => eye(x) == eye(k) || (dg(x).length > 2 && dg(x) == dg(k)));
+      if (like.length && ok != k) { ok = k; return e.textContent = t('near') + like.join('、'); }
+      if (!who) return e.textContent = t('nob');
+      lists.colors.push([k, '特殊色', 0]); await db.set('lists', lists); await db.enqueue({ type: 'color', k, who, time: stamp() });
+      useLists(lists); d.close(); useColor(k); sync();
+    };
+  }
+  let tt; function toast(m) { const e = $('#toast'); e.textContent = m; e.className = 'on'; clearTimeout(tt); tt = setTimeout(() => e.className = '', 4200); }
+
+  /* ---------- 瑕疵 ---------- */
+  $('#defs').innerHTML = ROWS.map(i => `<div id="dr${i}" data-c="def${i}"><div class="dg"><span class="dg" id="dc${i}" style="margin:0"></span><input id="d${i}" autocomplete="off" spellcheck="false"><input data-q2="${i}" inputmode="numeric" autocomplete="off"></div><div class="pop g d" id="dp${i}" hidden></div></div>`).join('');
+  const codesOf = i => s.df[i][0] ? s.df[i][0].split('|') : [];
+  function paintDefects() {
+    const last = s.df.findLastIndex(d => d[0] || d[1]), nm = c => DEF.find(d => d[0] == c)?.[1 + lang] || '';
+    ROWS.forEach(i => {
+      const a = codesOf(i), q = $(`[data-q2="${i}"]`);
+      $('#dr' + i).hidden = i > last + 1;
+      $('#dc' + i).innerHTML = a.map((c, j) => `<button data-rm="${i},${j}">${esc(c)}<small>${esc(nm(c))}　×</small></button>`).join('');
+      $('#d' + i).hidden = a.length > 2; $('#d' + i).placeholder = t('dph'); q.value = s.df[i][1]; q.setAttribute('aria-label', t('dq'));
+    });
+  }
+  ROWS.forEach(i => {
+    const I = $('#d' + i), Q = $(`[data-q2="${i}"]`), h = d => ({ c: d[0], h: `<b>${esc(d[0])}</b><span>${esc(d[1 + lang])}</span>` });
+    popup(I, $('#dp' + i), v => {
+      const z = v.trim(); if (!z) return DEF.map(h);
+      const q = nrm(plain(v)), w = E.clean(v), same = d => nrm(d[0]) == q;
+      const l = DQ.filter(([d, p]) => (q && p.includes(q)) || d[1].includes(z)).sort((a, b) => same(b[0]) - same(a[0]) || b[1].startsWith(q) - a[1].startsWith(q)).map(x => h(x[0]));
+      if (w && !DEF.some(same)) l.push({ c: w, h: blue(t('free') + esc(w)) });
+      return l;
+    }, r => { const a = codesOf(i); if (!a.includes(r.c) && a.length < 3) a.push(r.c); s.df[i][0] = a.join('|'); I.value = ''; $('#dp' + i).hidden = true; paint(); Q.focus(); }, true);
+    I.addEventListener('focus', () => setTimeout(() => $('#dp' + i).scrollIntoView({ block: 'nearest' }), 0));
+    I.addEventListener('keydown', e => { if (e.key == 'Enter' && !I.value.trim() && s.df[i][0]) Q.focus(); });
+    Q.onfocus = () => Q.select(); Q.oninput = () => { s.df[i][1] = Q.value.trim(); live(); };
+    Q.onkeydown = e => { if (e.key == 'Enter') { e.preventDefault(); const n = ROWS.find(j => !s.df[j][0]); (E.defectGap(s) > 0 && n != null ? $('#d' + n) : $('#print')).focus(); } };
+  });
+
+  /* ---------- 列印 ---------- */
+  function sheet(o, qty, c, date) {
+    const op = opts(o, qty, c, date), r = Label.buildLabel(o, { ...op, qr: true });
+    if (r.tight) throw new Error(t('tight'));
+    return E.defects(o).length > 1 ? [r.el, Label.buildDefectLabel(o, op)] : [r.el];
+  }
+  async function sendToPrinter(els) {
+    const box = $('#sheets'); box.replaceChildren(...els);
+    await document.fonts.ready; // 視窗在背景時畫面不會更新，最多等 0.3 秒，不能卡住
+    await new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 300); });
+    const title = document.title; document.title = 'label';
+    try { window.print(); } finally { document.title = title; }
+  }
+  function firstGap() {
+    const m = E.missing(s);
+    if (!m.length) return '#d0';
+    return { part: '#part', color: '#colors button', kn: '#k', len: '#lens button', qty: '#qty', pcs: '#qty', lbad: '#loose', split: '#loose' }[m[0]]
+      || (i => i < 0 ? `[data-q2="${s.df.findLastIndex(d => d[0])}"]` : s.df[i][0] ? `[data-q2="${i}"]` : '#d' + i)(s.df.findIndex(d => !d[0] != !d[1] || (d[0] && (d[1] || nd() > 1) && !isInt(d[1]))));
+  }
+  async function print() {
+    if (!cfg || printing || $('#dlg').open) return;
+    const m = missing();
+    if (m.length) { const q = firstGap(); if (/^#d\d|q2/.test(q)) $('#more').open = true; $(q).focus(); $(q).select?.(); return toast(t('need') + m.join('、')); }
+    printing = true;
+    try {
+      const o = { ...structuredClone(s), inch: P[s.met]?.inch || '' }, qs = E.boxes(o), date = today();
+      const r = await db.commitPrint({ o, count: qs.length, spec: spec(o.met), date, time: stamp() });
+      cfg = await db.get('cfg');
+      await sendToPrinter(qs.flatMap((q, i) => sheet(o, q, code(r.from + i), date)));
+      rec = await db.recent(12);
+      load({ ...s, qty: '', cnt: 1, loose: '', df: blank().df }); toast(t('keep')); $('#qty').focus();
+    } catch (e) { toast(t('fail') + (e.message == 'code-too-long' ? t('long') : e.message)); }
+    finally { printing = false; }
+    await refresh(); sync();
+  }
+  function reprint(r) {
+    const d = dlg(`<h2>${t('rt')}</h2><div class="n">${t('rn')}</div><div class="ch">${Array.from({ length: r.count }, (_, i) => `<button data-n="${i}">${r.machine}${r.from + i}</button>`).join('')}</div><div class="end"><button data-x>${t('cancel')}</button><button class="pri" id="go"></button></div>`);
+    const on = () => [...d.querySelectorAll('[data-n].on')].map(b => +b.dataset.n), up = () => { $('#go').textContent = `${t('again')} ${on().length}${t('sheets')}`; $('#go').disabled = !on().length; };
+    if (r.count == 1) d.querySelector('[data-n]').classList.add('on'); up();
+    d.querySelectorAll('[data-n]').forEach(b => b.onclick = () => { b.classList.toggle('on'); up(); });
+    $('#go').onclick = async () => {
+      const ns = on(), qs = E.boxes(r.o); d.close();
+      try {
+        const els = ns.flatMap(i => sheet(r.o, qs[i], r.machine + (r.from + i), r.date));
+        await db.enqueue({ type: 'reprint', o: r.o, spec: r.spec, count: ns.length, time: stamp(), note: ns.map(i => r.machine + (r.from + i)).join(' ') });
+        await sendToPrinter(els);
+      } catch (e) { toast(t('fail') + e.message); }
+      await refresh(); sync();
+    };
+  }
+
+  /* ---------- 印歪微調 ---------- */
+  let sel = 'all', step = .5, past = [];
+  const TKEYS = ['all', ...Label.tuneKeys];
+  function paintTuner() {
+    const v = draft[sel] || {}, cut = Label.LAY.some(([, x, y, w, h], i) => { const c = draft[Label.tuneKeys[i]] || {}, a = draft.all || {}, X0 = x + (a.x || 0) + (c.x || 0), Y0 = y + (a.y || 0) + (c.y || 0); return X0 < 0 || Y0 < 0 || X0 + w > 62 || Y0 + h > 102; });
+    $('#tuner').innerHTML = `<label>${t('ts')}<select id="tk">${TKEYS.map(k => `<option value="${k}" ${k == sel ? 'selected' : ''}>${k == 'all' ? t('whole2') : k == 'spec' ? t('part') : t(k)}</option>`).join('')}</select></label>
+      <div class="pair">${[['l', '←'], ['u', '↑'], ['d', '↓'], ['r', '→']].map(([k, z]) => `<button data-mv="${k}" aria-label="${z}">${z}</button>`).join('')}</div>
+      <div class="pair">${[.25, .5, 1, 2].map(n => `<button data-st="${n}" class="${n == step ? 'on' : ''}">${n} mm</button>`).join('')}</div>
+      ${sel == 'all' || /^(qr|ver)/.test(sel) ? '' : `<div class="pair"><button data-fz="-.5">A−</button><button data-fz=".5">A＋</button></div>`}
+      <div>← → ${v.x || 0}　↑ ↓ ${v.y || 0} mm${v.f ? '　A ' + v.f : ''}</div>${cut ? `<div class="n warn">${t('tcut')}</div>` : ''}
+      <div class="pair"><button data-tz="undo" ${past.length ? '' : 'disabled'}>${t('undo')}</button><button data-tz="reset">${t('reset')}</button></div>
+      <div class="pair"><button data-tz="test">${t('tprint')}</button></div><div class="pair"><button data-tz="cancel">${t('cancel')}</button><button data-tz="save" class="pri">${t('tsave')}</button></div>`;
+    $('#tk').onchange = e => { sel = e.target.value; paintTuner(); };
+  }
+  function openTuner() { draft = structuredClone(tune); past = []; sel = 'all'; $('#tuner').hidden = false; $('#tune').hidden = true; paintTuner(); live(); }
+  function closeTuner() { draft = null; $('#tuner').hidden = true; $('#tune').hidden = false; live(); }
+  const change = f => { past.push(structuredClone(draft)); f(); paintTuner(); live(); };
+  async function tuner(d) {
+    if (d.st) { step = +d.st; paintTuner(); }
+    else if (d.mv) change(() => { const c = draft[sel] = { ...draft[sel] }, k = 'lr'.includes(d.mv) ? 'x' : 'y', mx = sel == 'all' ? 5 : 3; c[k] = Math.max(-mx, Math.min(mx, (c[k] || 0) + ('lu'.includes(d.mv) ? -step : step))); });
+    else if (d.fz) change(() => { const c = draft[sel] = { ...draft[sel] }; c.f = Math.max(-5, Math.min(5, (c.f || 0) + +d.fz)); });
+    else if (d.tz == 'undo') { draft = past.pop(); paintTuner(); live(); }
+    else if (d.tz == 'reset') change(() => draft = {});
+    else if (d.tz == 'cancel') closeTuner();
+    else if (d.tz == 'test') { if (missing().length) return toast(t('tneed')); await sendToPrinter([Label.buildLabel(s, { ...opts(s, s.qty, 'TEST'), qr: true }).el]); }
+    else if (d.tz == 'save') { const old = tune; tune = draft; await db.set('tune', tune); await db.enqueue({ type: 'tune', time: stamp(), note: JSON.stringify(old) + ' → ' + JSON.stringify(tune) }); closeTuner(); toast(t('tsaved')); await refresh(); sync(); }
+  }
+
+  /* ---------- 同步 ---------- */
+  async function api(url, opt) {
+    const c = new AbortController(), tm = setTimeout(() => c.abort(), 45000);
+    try { const r = await (await fetch(url, { ...opt, signal: c.signal })).json(); if (!r.ok) throw new Error(r.error || 'error'); return r; } finally { clearTimeout(tm); }
+  }
+  const fetchLists = (u, m) => api(`${u}?m=${encodeURIComponent(m)}&t=${Date.now()}`);
+  // 還沒上傳的新色號要留著，不能被雲端清單蓋掉
+  async function saveLists(l) {
+    const add = (await db.pending()).filter(q => q.type == 'color' && !l.colors.some(c => nrm(c[0]) == nrm(q.k))).map(q => [q.k, '特殊色', 0]);
+    if (!l.parts.length) return false; // 讀到空清單就沿用舊的
+    lists = { ...l, colors: [...l.colors, ...add] }; await db.set('lists', lists); useLists(lists); return true;
+  }
+  let busy = false, again = false, lastPull = 0;
+  async function sync(pull) {
+    if (!cfg?.api) return;
+    if (busy) { again = true; return; }
+    busy = true;
+    try {
+      for (let first = true; ; first = false) {
+        const items = await db.pending(50);
+        if (!items.length && !(first && pull)) break;
+        cfg = await db.get('cfg');
+        const r = await api(cfg.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ machine: cfg.machine, device: cfg.device, last: cfg.next - 1, items }) });
+        await db.ack(r.saved || []);
+        if (conflict != !!r.conflict) { conflict = !!r.conflict; await db.set('conflict', conflict); }
+        net = 'on'; wait = await db.pendingCount(); status();
+        if (items.length && !(r.saved || []).length) break;
+      }
+      if (pull || Date.now() - lastPull > 6e5) { const r = await fetchLists(cfg.api, cfg.machine); lastPull = Date.now(); if (await saveLists(r.lists) && !$('#form').contains(document.activeElement)) paint(); }
+      net = 'on';
+    } catch (e) { net = 'off'; console.warn(t('synce'), e.message); }
+    finally { busy = false; }
+    await refresh();
+    if (again) { again = false; sync(); }
+  }
+  async function refresh() { cfg = await db.get('cfg'); wait = await db.pendingCount(); rec = await db.recent(12); paintRecent(); status(); if (cfg) live(); }
+
+  /* ---------- 設定 ---------- */
+  function setupDialog(pre) {
+    const c = pre || cfg || {}, u = new URLSearchParams(location.search).get('api') || c.api || '';
+    let got = null;
+    const d = dlg(`<h2>${t('cfgt')}</h2><label>${t('api')}<input id="ca" value="${esc(u)}"></label><label>${t('mcode')}<input id="cm" maxlength="4" value="${esc(c.machine)}"></label><button id="cg" style="margin-top:8px">${t('get')}</button><div class="n" id="ci"></div><label>${t('nextn')}<input id="cn2" inputmode="numeric" value="${cfg ? cfg.next : ''}"></label><div class="n warn" id="ce"></div>${cfg ? `<button id="cx" style="margin-top:10px">${t('exp')}</button>` : `<label>${t('imp')}<input type="file" id="cf" accept=".json"></label>`}<div class="end">${cfg ? `<button data-x>${t('cancel')}</button>` : ''}<button class="pri" id="cs">${t('start')}</button></div>`);
+    if (!cfg) d.oncancel = e => e.preventDefault();
+    const err = m => { $('#ce').textContent = m; }, M = () => $('#cm').value.trim().toUpperCase();
+    const read = async () => {
+      err(''); if (!/^[A-Z]{1,4}$/.test(M())) return err(t('badm'));
+      const a = $('#ca').value.trim(); $('#cg').disabled = true;
+      try { const r = await fetchLists(a, M()); if (!r.lists.parts.length) throw 0; got = { a, m: M(), ...r }; $('#ci').textContent = t('got', r.lists.parts.length, r.lists.colors.filter(x => x[1] != '一般色').length, r.last ? M() + r.last : t('nolast')); return true; }
+      catch { got = null; err(t('badapi')); } finally { $('#cg').disabled = false; }
+    };
+    $('#cg').onclick = read;
+    if ($('#cf')) $('#cf').onchange = async e => {
+      try { const p = await db.importAll(JSON.parse(await e.target.files[0].text())); lists = await db.get('lists'); tune = await db.get('tune') || {}; useLists(lists); got = { a: p?.api || '', m: p?.machine || '', last: p ? p.next - 1 : 0, offline: true }; $('#ca').value = got.a; $('#cm').value = got.m; $('#ci').textContent = t('got', lists.parts.length, KS.length, p ? p.machine + (p.next - 1) : t('nolast')); err(''); }
+      catch { err(t('badimp')); }
+    };
+    if ($('#cx')) $('#cx').onclick = async () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(await db.exportAll())], { type: 'application/json' })); a.download = `label-print-${cfg.machine}-${today().replace(/\//g, '')}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+    $('#cs').onclick = async () => {
+      if (!got || got.m != M() || (!got.offline && got.a != $('#ca').value.trim())) { if (!(got?.offline && got.m == M()) && !await read()) return; }
+      const n = $('#cn2').value.trim(), low = Math.max(got.last || 0, cfg && cfg.machine == M() ? cfg.next - 1 : 0);
+      if (!isInt(n) || +n <= low) return err(t('badn', low));
+      if ((M() + n).length > 10) return err(t('long'));
+      try { cfg = await db.setup({ api: $('#ca').value.trim(), machine: M(), next: +n }); } catch { return err(t('badn', low)); }
+      conflict = false; await db.set('conflict', false);
+      if (got.lists) await saveLists(got.lists);
+      if (cfg.api) api(cfg.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ machine: cfg.machine, device: cfg.device, last: cfg.next - 1, items: [], claim: true }) }).then(() => sync(), () => sync());
+      history.replaceState(null, '', location.pathname); d.close(); load(blank()); $('#part').focus();
+    };
+  }
+
+  /* ---------- 事件 ---------- */
+  const FOC = { loose: '#loose', head: '#d0', spec: '#part', color: '#colors button', len: '#lens button', cls: '#clss button', qty: '#qty', remark: '#remark', tape: '#part', inch: '#part', glue: '#part', ...Object.fromEntries(ROWS.flatMap(i => [['def' + i, '#d' + i], ['dq' + i, `[data-q2="${i}"]`]])) };
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('button,#side .c'); if (!b || b.closest('dialog')) return;
+    const d = b.dataset;
+    if (b.closest('#tuner')) return tuner(d);
+    if (d.l) { lang = +d.l; await db.set('lang', lang); paint(); }
+    else if (d.color) { s.color = d.color; if (d.color != 'D000') { s.k = ''; $('#k').value = ''; } setLen(); paint(); (d.color == 'D000' ? $('#k') : $('#qty')).focus(); }
+    else if (d.len) { const [a, u] = d.len.split(','); s.len = a; s.un = +u; $('#lo').hidden = true; paint(); $('#qty').focus(); }
+    else if ('lo' in d) { $('#lo').hidden = false; $('#lv').value = s.len; $('#lu').value = s.un || 1; s.un = +$('#lu').value; paint(); $('#lv').focus(); $('#lv').select(); }
+    else if (d.cls) { s.cls = d.cls; paint(); $('#qty').focus(); }
+    else if (d.rec) { load(rec[d.rec].o); $('#qty').focus(); }
+    else if (d.re) reprint(rec[d.re]);
+    else if (d.rm) { const [i, j] = d.rm.split(','), a = codesOf(i); a.splice(j, 1); s.df[i][0] = a.join('|'); paint(); $('#d' + i).focus(); }
+    else if (d.f && !$('#tuner').hidden) { sel = d.k in { ...Object.fromEntries(TKEYS.map(k => [k, 1])) } ? d.k : 'all'; paintTuner(); }
+    else if (FOC[d.f]) { if (/^d[eq]\w*\d$|head/.test(d.f)) $('#more').open = true; $(FOC[d.f]).focus(); }
+  });
+  $('#form').addEventListener('focusin', e => { const f = e.target.closest('[data-c]'); at = e.target.id == 'loose' ? 'loose' : f ? f.dataset.c : ''; mark(); });
+  const bind = (i, k) => i.oninput = () => { s[k] = i.value.trim(); live(); };
+  bind($('#qty'), 'qty'); bind($('#loose'), 'loose'); bind($('#remark'), 'remark');
+  $('#lv').oninput = () => { const v = $('#lv').value.replace(',', '.').trim(); s.len = /^\d+(\.\d+)?$/.test(v) ? v : ''; live(); };
+  $('#lv').onchange = paint; $('#lu').onchange = () => { s.un = +$('#lu').value; paint(); };
+  const setN = (n, keep) => { s.cnt = Math.max(1, Math.min(200, n || 1)); if (!keep) $('#cnt').value = s.cnt; live(); };
+  $('#m1').onclick = () => setN(s.cnt - 1); $('#p1').onclick = () => setN(s.cnt + 1);
+  $('#cnt').onfocus = () => $('#cnt').select(); $('#cnt').oninput = () => setN(parseInt($('#cnt').value), true); $('#cnt').onchange = () => setN(s.cnt);
+  // Enter 只移到下一格，不會直接印出去
+  const enter = (a, b) => $(a).onkeydown = e => { if (e.key == 'Enter') { e.preventDefault(); $(b).focus(); } };
+  enter('#qty', '#cnt'); enter('#cnt', '#loose'); enter('#loose', '#print');
+  $('#print').onclick = print; $('#clear').onclick = () => { load(blank()); $('#part').focus(); };
+  $('#tune').onclick = () => { if (cfg) openTuner(); }; $('#sync').onclick = () => sync(true); $('#cfgb').onclick = () => setupDialog();
+  document.addEventListener('keydown', e => { if (e.key == 'F9') { e.preventDefault(); if (!e.repeat) print(); } });
+  window.addEventListener('focus', () => { if (cfg) refresh(); }); window.addEventListener('online', () => sync()); window.addEventListener('offline', () => { net = 'off'; status(); });
+  setInterval(() => sync(), 60000);
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.storage?.persist?.();
+  if (!cfg || !lists) { paint(); setupDialog(); } else { rec = await db.recent(12); wait = await db.pendingCount(); load(blank()); $('#part').focus(); sync(true); }
+  document.body.dataset.ready = '1';
+})();
