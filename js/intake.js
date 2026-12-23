@@ -32,14 +32,14 @@
     return { color: c ? 'D000' : '', k: k || '', isNew: !!c && !k };
   }
 
-  // 只列建議，不自動選。N107A＝高緯密、-T＝多次膠、-Y2＝耐酚黃、FR＝阻燃
+  // 只列建議，不自動選。N107A＝高緯密、-T＝多次膠、-Y2＝耐酚黃、FR＝阻燃、MT＝M 帶（MA）
   function suggest(row, parts, max = 4) {
     const m = /^(N?)(\d+(?:\.\d+)?)([A-Z]+\d?)(?:-(\w+))?$/.exec(String(row.spec).toUpperCase().replace(/\s/g, ''));
     if (!m) return [];
     let [, dense, w, f, tail] = m, fr = false;
     if (/^[ABSYC]FR?$/.test(f)) { fr = true; f = f[0]; }
     const tn = row.type == 'TN', az = f == 'AZ', len = parseLen(row.len), out = [];
-    const face = az ? ['A1'] : { A: [tn ? 'AA' : 'A1'], B: [tn ? 'BA' : 'B1'], S: ['A4'], Y: ['B2'], C: ['C2'], C2: ['C2'] }[f];
+    const face = az ? ['A1'] : { A: [tn ? 'AA' : 'A1'], B: [tn ? 'BA' : 'B1'], S: ['A4'], Y: ['B2'], C: ['C2'], C2: ['C2'], MT: ['MA'] }[f];
     if (!face) return [];
     for (const p of parts) {
       const q = E.parts(p.m), sw = E.specText(p.m).split(' ')[0];
