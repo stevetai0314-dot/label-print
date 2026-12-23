@@ -32,11 +32,11 @@
     return { color: c ? 'D000' : '', k: k || '', isNew: !!c && !k };
   }
 
-  // 只列建議，不自動選
+  // 只列建議，不自動選。N107A＝高緯密、-T＝多次膠、-Y2＝耐酚黃、FR＝阻燃
   function suggest(row, parts, max = 4) {
-    const m = /^(\d+(?:\.\d+)?)([A-Z]+\d?)(?:-(\w+))?$/.exec(String(row.spec).toUpperCase().replace(/\s/g, ''));
+    const m = /^(N?)(\d+(?:\.\d+)?)([A-Z]+\d?)(?:-(\w+))?$/.exec(String(row.spec).toUpperCase().replace(/\s/g, ''));
     if (!m) return [];
-    let [, w, f, tail] = m, fr = false;
+    let [, dense, w, f, tail] = m, fr = false;
     if (/^[ABSYC]FR?$/.test(f)) { fr = true; f = f[0]; }
     const tn = row.type == 'TN', az = f == 'AZ', len = parseLen(row.len), out = [];
     const face = az ? ['A1'] : { A: [tn ? 'AA' : 'A1'], B: [tn ? 'BA' : 'B1'], S: ['A4'], Y: ['B2'], C: ['C2'], C2: ['C2'] }[f];
@@ -45,10 +45,9 @@
       const q = E.parts(p.m), sw = E.specText(p.m).split(' ')[0];
       if (sw != w || !face.includes(q.face) || (q.g != 'N' && q.z != 'N')) continue;
       if (az != E.faceText(p.m).startsWith('AZ')) continue;
-      if (fr != (q.fn == 'F')) continue;
-      let n = q.fn == 'N' || fr ? 50 : 0;
-      if (tail == 'Y2' && q.fn == 'Y' && q.end != '1') n += 100;
-      n += { 1: 8, X: 4 }[q.end] || 0;
+      if (q.fn != (fr ? 'F' : { T: 'M', Y2: 'Y' }[tail] || 'N') || (tail == 'Y2' && q.end == '1')) continue;
+      if (dense && !'HK'.includes(q.end)) continue;
+      let n = { 1: 8, 2: 8, X: 4, H: 2 }[q.end] || 0;
       if (p.combos.some(c => (c[0] == row.color || (c[0] == 'D000' && row.special)) && +c[2] == +len.len && c[3] == len.un)) n += 6;
       out.push([n + Math.min(p.combos.length, 30) / 100, p.m]);
     }

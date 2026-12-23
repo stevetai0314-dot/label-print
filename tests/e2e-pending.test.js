@@ -5,7 +5,7 @@ test('待印清單', { timeout: 80000 }, async t => {
   try {
     p = await T.open(); await T.setup(p); await p.waitForSelector(row(K));
     await t.test('列出內銷 4 筆，可以搜尋', async () => {
-      A.equal(await n(), 4); A.equal(await txt(p, '#pc'), '4'); await val(p, '#pq', '50b tran'); A.equal(await n(), 1); await val(p, '#pq', '07a'); A.equal(await n(), 1); await val(p, '#pq', ''); A.equal(await n(), 4);
+      A.equal(await n(), 4); A.equal(await txt(p, '#pc'), '4'); await val(p, '#pq', '50b tran'); A.equal(await n(), 1); await val(p, '#pq', '107m'); A.equal(await n(), 1); await val(p, '#pq', ''); A.equal(await n(), 4);
     });
     await t.test('點一筆：全部帶入，料號不自動選', async () => {
       await click(p, row(K)); A.equal(await txt(p, '#so'), '1234'); A.equal(await txt(p, '#sl'), '27.5 yd'); A.deepEqual(await p.evaluate(() => ['qty', 'cnt', 'loose', 'part'].map(i => document.getElementById(i).value)), ['10', '3', '3', '']); A.match(await txt(p, '#print'), /還缺：規格/); A.match(await txt(p, '#from'), /Trần Văn/);
