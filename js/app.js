@@ -420,7 +420,7 @@
     const [w, h] = paper == 'l' ? [102, 62] : [62, 102];
     $('#page').textContent = `@page{size:${w}mm ${h}mm;margin:0}`;
     setHtml($('#paper summary'), `${t('pq')}　${w / 10} × ${h / 10} cm${flip ? '　' + t('flip') : ''}`);
-    setHtml($('#paper div'), `${t('paper')}<div class="pair">${['p', 'l'].map(k => `<button data-paper="${k}" class="${k == paper ? 'on' : ''}">${t('p' + k)}</button>`).join('')}</div><div class="pair"><button data-flip class="${flip ? 'on' : ''}">${t('flip')}</button><button data-try>${t('try')}</button></div>${t('pnote', w, h)}`);
+    setHtml($('#paper div'), `${t('paper')}<div class="pair">${['p', 'l'].map(k => `<button data-paper="${k}" class="${k == paper ? 'on' : ''}">${t('p' + k)}</button>`).join('')}</div><div class="pair"><button data-flip class="${flip ? 'on' : ''}">${t('flip')}</button><button data-try>${t('try')}</button></div>${t('pnote', w / 10, h / 10)}`);
   }
   async function sendToPrinter(els) {
     paintPaper();
@@ -606,7 +606,7 @@
     const b = e.target.closest('button,#side .c'); if (!b || b.closest('dialog') || printing) return; // 列印完成前不換資料
     const d = b.dataset;
     if (b.closest('#tuner')) return tuner(d);
-    if (d.tab) { tab = d.tab; await db.set('tab', tab); paintPending(); paintRecent(); if (tab == 'pend') sync(); }
+    if (d.tab) { tab = d.tab; paintPending(); paintRecent(); await db.set('tab', tab); if (tab == 'pend') sync(); }
     else if (d.p) fromIntake(d.p);
     else if (d.dn) askDone(d.dn);
     else if ('flip' in d) { flip = !flip; await db.set('flip', flip); paintPaper(); }

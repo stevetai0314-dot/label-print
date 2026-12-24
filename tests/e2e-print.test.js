@@ -59,7 +59,7 @@ test('列印畫面', { timeout: 120000 }, async t => {
     await t.test('撕長邊：紙 102×62，內容轉 90 度，一張一頁；重新整理還記得；可以切回來', async () => {
       const boxes = async f => { const pdf = Buffer.from(await p.pdf({ preferCSSPageSize: true, printBackground: true })); fs.writeFileSync(__dirname + '/out/' + f, pdf); return [...pdf.toString('latin1').matchAll(/\/MediaBox\s*\[([^\]]+)\]/g)].map(m => m[1].trim().split(/\s+/).map(Number).slice(2)); };
       const near = (b, w, h) => A.ok(Math.abs(b[0] - w) < 1.2 && Math.abs(b[1] - h) < 1.2, b.join('x'));
-      await click(p, '[data-paper=l]'); await p.reload(); await p.waitForSelector('body[data-ready]'); A.match(await txt(p, '#paper .on'), /長邊/);
+      await click(p, '[data-paper=l]'); await p.waitForSelector('[data-paper=l].on'); await p.reload(); await p.waitForSelector('body[data-ready]'); A.match(await txt(p, '#paper .on'), /長邊/);
       await part(p, '25 ATN'); await click(p, '[data-color=A170]'); await val(p, '#qty', '4'); await val(p, '#cnt', '2'); await go(p);
       // 每頁畫了幾段文字：拆頁被切掉時，前面幾頁會比較少
       const texts = f => { const b = fs.readFileSync(__dirname + '/out/' + f), s = b.toString('latin1'), out = []; for (const m of s.matchAll(/stream\r?\n/g)) { if (s.slice(m.index - 3, m.index) == 'end') continue; const a = m.index + m[0].length; try { const t = require('zlib').inflateSync(b.subarray(a, s.indexOf('endstream', a))).toString('latin1'), n = (t.match(/\bBT\b/g) || []).length; if (n) out.push(n); } catch { /* 不是壓縮的內容 */ } } return out; };
