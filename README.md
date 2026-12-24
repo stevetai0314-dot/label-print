@@ -35,6 +35,10 @@
 
 從第一版更新：貼上新的 `Code.gs` → 重新執行 `setup`（會要求再授權一次）→ 部署新版本。
 
+## 怎麼用（畫面上的說明）
+
+文字在 `js/help.js`，截圖在 `img/`。改了畫面後執行 `node tests/make-help.js` 重拍（用假資料）。
+
 ## 測試
 
 `npm install` 後執行 `npm test`（要有 Chrome）。

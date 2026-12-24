@@ -1,0 +1,40 @@
+// 「怎麼用」的內容：[中文, 越南文]。按鈕名稱要跟 i18n.js 一樣
+(function (root) {
+  const STEPS = {
+    slit: [
+      ['入庫登記完，到左邊「待印」點那一筆。', 'Nhập kho xong, vào "Chờ in" bên trái và bấm dòng đó.'],
+      ['點選料號。不確定就先問需求人，不要猜。', 'Bấm chọn mã hàng. Không chắc thì hỏi người yêu cầu, không đoán.'],
+      ['看右邊的標籤對不對：規格、顏色、卷長、數量。對了就按「列印」。', 'Xem tem bên phải có đúng không: quy cách, màu, độ dài, số lượng. Đúng rồi thì bấm "In".'],
+      ['貼到箱子上。一箱貼一張。', 'Dán lên thùng. Mỗi thùng một tem.']
+    ],
+    wh: [
+      ['照筆記本輸入位置、規格、顏色、剩下的數量，按「加入清單」。一箱一箱加。', 'Nhập theo sổ: vị trí, quy cách, màu, số lượng còn lại, rồi bấm "Thêm vào danh sách". Thêm từng thùng.'],
+      ['全部輸入完，按「全部列印」。最前面會先印位置對照。', 'Nhập hết rồi bấm "In tất cả". Bảng vị trí sẽ in ra đầu tiên.'],
+      ['照位置順序去貼。舊標籤要整張蓋住，不然盤點會多算一箱。', 'Đi dán theo thứ tự vị trí. Phải che kín tem cũ, nếu không kiểm kê sẽ tính thừa một thùng.']
+    ]
+  };
+  const lost = [['剛入庫，待印沒看到', 'Vừa nhập kho mà không thấy trong "Chờ in"'], ['看右上角寫幾分鐘前同步，按一下就更新。還是沒有，到「印過的」找，可能別人印了。', 'Xem góc trên bên phải đồng bộ mấy phút trước, bấm vào để cập nhật. Vẫn không có thì tìm trong "Đã in", có thể người khác đã in.']];
+  const jam = {
+    slit: ['到「印過的」點那一筆，按補印。號碼不變。不要重新印一張新的。', 'Vào "Đã in", bấm dòng đó rồi in lại. Mã giữ nguyên. Không in tem mới.'],
+    wh: ['整批沒印好按「整批補印」；只有幾張，到「最近列印」按「補印」。號碼不變。', 'Hỏng cả lô thì bấm "In lại cả lô"; chỉ vài tem thì vào "Vừa in" bấm "In lại". Mã giữ nguyên.']
+  };
+  const TROUBLE = d => [
+    ...(d == 'slit' ? [lost] : []),
+    [['沒印出來、卡紙、印壞', 'Không in ra, kẹt giấy, in hỏng'], jam[d]],
+    [['印出來方向不對', 'In ra sai hướng'], ['點右下「印出來不對？」，換短邊或長邊，再按「試印一張」。試印的標籤不要貼到箱子上。', 'Bấm "In ra không đúng?" ở góc dưới bên phải, đổi cạnh ngắn hoặc cạnh dài, rồi bấm "In thử một tem". Không dán tem in thử lên thùng.']],
+    [['印歪、邊線被切掉', 'Tem lệch, mất viền'], ['按「印歪了，調一下」，用箭頭移，好了按「儲存」。', 'Bấm "Tem lệch, chỉnh lại", dùng mũi tên để dịch, xong bấm "Lưu".']],
+    [['沒有網路', 'Mất mạng'], ['照常印。有網路後會自己上傳。這時不要清除瀏覽器資料。', 'Vẫn in bình thường. Có mạng lại sẽ tự gửi. Lúc này không xóa dữ liệu trình duyệt.']],
+    [['出現紅色警告：同一個機台號', 'Hiện cảnh báo đỏ: trùng mã máy'], ['先停印，找負責的人處理。', 'Dừng in, báo người phụ trách.']]
+  ];
+  const esc = x => x.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  function html(dept, lang) {
+    const L = lang ? 'vi' : 'zh', w = a => esc(a[lang]), n = STEPS[dept].length;
+    return `<div class="help"><h2>${w(dept == 'wh' ? ['倉庫：盤點前改標籤', 'Kho: sửa tem trước khi kiểm kê'] : ['整理課：印新標籤', 'Chỉnh lý: in tem mới'])}</h2>
+      <ol>${STEPS[dept].map(s => `<li>${w(s)}</li>`).join('')}</ol>
+      <img src="img/help-${dept}-${L}.webp" alt="${w(['圖上的號碼就是上面的步驟', 'Số trên hình là các bước ở trên'])}">
+      <h3>${w(['出狀況時', 'Khi có sự cố'])}</h3>
+      <div class="two"><table>${TROUBLE(dept).map(([a, b]) => `<tr><th>${w(a)}</th><td>${w(b)}</td></tr>`).join('')}</table>
+      <img src="img/help-paper-${L}.webp" alt="${w(['印出來不對？', 'In ra không đúng?'])}"></div></div>`;
+  }
+  root.Help = { html };
+})(self);

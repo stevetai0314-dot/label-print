@@ -1,6 +1,6 @@
 // 開 Chrome 和兩個本機網站：一個是網頁，一個假裝是 Google
 const http = require('http'), fs = require('fs'), path = require('path'), pp = require('puppeteer-core'), fake = require('./fake-gas.js');
-const ROOT = path.join(__dirname, '..'), TYPE = { html: 'text/html', js: 'text/javascript', json: 'application/json', svg: 'image/svg+xml' };
+const ROOT = path.join(__dirname, '..'), TYPE = { html: 'text/html', js: 'text/javascript', json: 'application/json', svg: 'image/svg+xml', webp: 'image/webp' };
 const CHROME = process.env.CHROME || ['C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe'].find(fs.existsSync);
 exports.start = async (seed, intake) => {
   const gas = fake(seed, intake), ctl = { down: false, loseReply: false, posts: 0 };

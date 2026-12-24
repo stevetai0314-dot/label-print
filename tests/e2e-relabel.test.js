@@ -50,6 +50,20 @@ test('倉庫改標籤', { timeout: 80000 }, async t => {
       await later(0); T.ctl.down = true; await p.reload(); await p.waitForSelector('body[data-ready]'); await p.waitForFunction(() => /連不上/.test(document.querySelector('#sync').textContent)); await p.evaluate(() => window.dispatchEvent(new Event('online'))); await new Promise(r => setTimeout(r, 400)); A.match(await s(), /連不上/);
       T.ctl.down = false; await p.evaluate(() => window.dispatchEvent(new Event('online'))); await T.synced(p); A.match(await s(), /剛剛已同步/);
     });
+    await t.test('怎麼用：照部門和語言，圖都在，印成 A4 一頁；印完標籤紙尺寸會換回來', async () => {
+      const pages = async f => { const pdf = Buffer.from(await p.pdf({ preferCSSPageSize: true, printBackground: true })); fs.writeFileSync(__dirname + '/out/' + f, pdf); return [...pdf.toString('latin1').matchAll(/\/MediaBox\s*\[([^\]]+)\]/g)].map(m => Math.round(m[1].trim().split(/\s+/)[2])); };
+      const I18N = fs.readFileSync(__dirname + '/../js/i18n.js', 'utf8');
+      for (const [l, dept, word] of [['1', 'wh', /Kho: sửa tem/], ['0', 'wh', /倉庫：盤點前改標籤/], ['0', 'slit', /整理課：印新標籤/], ['1', 'slit', /Chỉnh lý: in tem mới/]]) {
+        await p.evaluate(async d => { const s = await openStore(); await s.set('cfg', { ...await s.get('cfg'), dept: d }); }, dept); await click(p, `[data-l="${l}"]`); await p.evaluate(() => window.dispatchEvent(new Event('focus'))); await new Promise(r => setTimeout(r, 300));
+        await click(p, '#helpb'); A.match(await txt(p, '#dlg h2'), word); A.equal(/待印沒看到|không thấy trong/.test(await txt(p, '#dlg')), dept == 'slit');
+        await p.waitForFunction(() => [...document.querySelectorAll('#dlg img')].every(i => i.complete)); A.ok(await p.$$eval('#dlg img', e => e.length == 2 && e.every(i => i.naturalWidth > 100)));
+        for (const [, w] of (await txt(p, '#dlg .help')).matchAll(/[「"]([^」"]+)[」"]/g)) A.ok(I18N.includes(w), '說明裡的按鈕名稱對不上：' + w);
+        await p.screenshot({ path: `${__dirname}/out/help-${dept}-${l}.png` });
+        const n = await p.evaluate(() => window.prints); await click(p, '[data-a4]'); await prints(p, n + 1); A.deepEqual(await pages(`help-${dept}-${l}.pdf`), [595], dept + l);
+      }
+      await p.evaluate(async () => { const s = await openStore(); await s.set('cfg', { ...await s.get('cfg'), dept: 'wh' }); }); await click(p, '[data-l="0"]'); await p.reload(); await p.waitForSelector('body[data-ready]');
+      await click(p, '#helpb'); await click(p, '[data-a4]'); await prints(p, 1); await click(p, '[data-try]'); await prints(p, 2); A.deepEqual(await pages('after-help.pdf'), [176]);
+    });
     await t.test('設定裡可以拿到兩條連結', async () => {
       await click(p, '#cfgb'); await click(p, '[data-link=slit]'); A.equal(await p.$eval('#lk', e => e.value), `${T.url}#api=${encodeURIComponent(T.apiUrl)}&dept=slit`); await p.screenshot({ path: __dirname + '/out/setup.png' }); await click(p, '#dlg [data-x]');
     });

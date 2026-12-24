@@ -600,6 +600,21 @@
     if (h.get('api') && !c.machine) read(); // 從設定連結來的，自動要機台號
   }
 
+  /* ---------- 怎麼用 ---------- */
+  function openHelp() {
+    const h = Help.html(wh() ? 'wh' : 'slit', lang), d = dlg(`${h}<div class="end stick"><button data-a4>${t('a4')}</button><button class="pri" data-x>${t('close')}</button></div>`);
+    d.scrollTop = 0; d.querySelector('[data-x]').focus({ preventScroll: true });
+    d.querySelector('[data-a4]').onclick = async () => {
+      if (printing) return;
+      printing = true;
+      try {
+        d.close(); $('#page').textContent = '@page{size:A4;margin:11mm}'; // 印標籤時會自己換回標籤紙
+        const box = $('#sheets'); box.innerHTML = h; await Promise.all([...box.querySelectorAll('img')].map(i => i.decode().catch(() => {})));
+        window.print();
+      } finally { printing = false; }
+    };
+  }
+
   /* ---------- 事件 ---------- */
   const FOC = { loose: '#loose', head: '#d0', spec: '#part', color: '#colors button', len: '#lens button', cls: '#clss button', qty: '#qty', remark: '#remark', tape: '#part', inch: '#part', glue: '#part', ...Object.fromEntries(ROWS.flatMap(i => [['def' + i, '#d' + i], ['dq' + i, `[data-q2="${i}"]`]])) };
   document.addEventListener('click', async e => {
@@ -647,7 +662,7 @@
   $('#loc').oninput = () => { loc = $('#loc').value.trim(); }; enter('#loc', '#part');
   const main = () => wh() ? addItem() : print();
   $('#print').onclick = main; $('#direct').onclick = print; $('#clear').onclick = () => { flt = {}; load(blank()); $('#part').focus(); };
-  $('#tune').onclick = () => { if (cfg) openTuner(); }; $('#sync').onclick = () => { if (cfg?.api) { asked = true; status(); sync(true); } }; $('#cfgb').onclick = () => setupDialog();
+  $('#tune').onclick = () => { if (cfg) openTuner(); }; $('#sync').onclick = () => { if (cfg?.api) { asked = true; status(); sync(true); } }; $('#cfgb').onclick = () => setupDialog(); $('#helpb').onclick = () => { if (cfg && !printing) openHelp(); };
   document.addEventListener('keydown', e => { if (e.key == 'F9') { e.preventDefault(); if (!e.repeat) main(); } });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState == 'visible' && cfg) sync(); }); // 切回來就更新，剛入庫的才看得到
   window.addEventListener('focus', () => { if (cfg) refresh(); }); window.addEventListener('online', () => sync()); window.addEventListener('offline', () => { net = 'off'; status(); });
