@@ -16,8 +16,10 @@ class Sheet {
   constructor() { this.d = []; this.max = 1000; }
   getLastRow() { let n = this.d.length; while (n && !(this.d[n - 1] || []).some(Boolean)) n--; return n; }
   getMaxRows() { return this.max; }
+  getMaxColumns() { return this.cols ?? 26; }
+  insertColumnsAfter(_, n) { this.cols = this.getMaxColumns() + n; }
   insertRowsAfter(_, n) { this.max += n; }
-  getRange(r, c, h = 1, w = 1) { if (h < 1 || w < 1) throw new Error('empty range'); return new Range(this, r, c, h, w); }
+  getRange(r, c, h = 1, w = 1) { if (h < 1 || w < 1) throw new Error('empty range'); if (c + w - 1 > this.getMaxColumns()) throw new Error('out of columns'); return new Range(this, r, c, h, w); }
   setFrozenRows() {}
 }
 module.exports = function fakeGas(seed = {}, intake = null) {

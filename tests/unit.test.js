@@ -62,3 +62,8 @@ test('記住入庫寫法的料號：同一種寫法只留最後一次，重傳�
 });
 test('新組合只記一次', () => { const g = fake(seed), n = g.rows('印過組合').length; post(g, [item(1), item(2, { cls: '3' }), item(3, { cls: '3' })]); A.equal(g.rows('印過組合').length, n + 1); });
 test('壞資料回錯誤', () => { const g = fake(seed); A.equal(g.post('{').ok, false); A.equal(post(g, [], { machine: '=1' }).ok, false); A.equal(post(g, Array(101).fill(item(1))).ok, false); });
+test('自動機台號：跳過用過的，同一台重問拿到同一個', () => {
+  const g = fake(seed), reg = (device, dept = 'wh') => g.post({ register: true, device, dept }).machine;
+  post(g, [], { machine: 'NA' }); A.equal(reg('device-01'), 'NB'); A.equal(reg('device-02'), 'NC'); A.equal(reg('device-01'), 'NB'); A.equal(g.post({ register: true }).ok, false);
+  A.equal(g.post({ machine: 'NB', device: 'device-01', dept: 'wh', last: 5, items: [] }).conflict, false); A.equal(g.get('NB').last, 5);
+});

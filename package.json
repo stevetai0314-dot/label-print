@@ -1,1 +1,1 @@
-{"name":"label-print","private":true,"scripts":{"test":"node --test tests/unit.test.js tests/intake.test.js tests/e2e-pending.test.js tests/e2e-print.test.js tests/e2e-safety.test.js"},"devDependencies":{"jsqr":"^1.4.0","pngjs":"^7.0.0","puppeteer-core":"^24.0.0"}}
+{"name":"label-print","private":true,"scripts":{"test":"node --test tests/unit.test.js tests/intake.test.js tests/e2e-pending.test.js tests/e2e-print.test.js tests/e2e-safety.test.js tests/e2e-relabel.test.js"},"devDependencies":{"jsqr":"^1.4.0","pngjs":"^7.0.0","puppeteer-core":"^24.0.0"}}

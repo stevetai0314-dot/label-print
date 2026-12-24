@@ -20,26 +20,48 @@
     const get = k => req(db.transaction('kv').objectStore('kv').get(k));
     async function set(k, v) { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); await done(tx); }
 
-    // 扣號碼、存紀錄、排入待上傳：三件事一起成功或一起失敗
-    async function commitPrint(rec) {
+    // 扣號碼、存紀錄、排入待上傳：一起成功或一起失敗。items＝改標籤清單裡要一起拿掉的那幾筆
+    async function commitPrints(recs, items) {
       const tx = db.transaction(['kv', 'queue', 'rec'], 'readwrite', { durability: 'strict' }), fin = done(tx);
       fin.catch(() => {});
+      const stop = m => { tx.abort(); throw new Error(m); };
       const kv = tx.objectStore('kv'), cfg = await req(kv.get('cfg'));
-      if (!cfg || !cfg.machine || !(cfg.next > 0)) { tx.abort(); throw new Error('no-setup'); }
-      const last = cfg.machine + (cfg.next + rec.count - 1);
-      if (last.length > 10) { tx.abort(); throw new Error('code-too-long'); }
-      const r = { ...rec, type: 'print', machine: cfg.machine, from: cfg.next, id: 'P-' + cfg.machine + cfg.next, device: cfg.device, at: now() };
-      kv.put({ ...cfg, next: cfg.next + rec.count }, 'cfg');
-      tx.objectStore('queue').put(r);
-      const rs = tx.objectStore('rec');
-      const seq = await req(rs.add(r));
+      if (!cfg || !cfg.machine || !(cfg.next > 0)) stop('no-setup');
+      let next = cfg.next, seq = 0;
+      if ((cfg.machine + (next + recs.reduce((a, r) => a + r.count, 0) - 1)).length > 10) stop('code-too-long');
+      if (items) {
+        // 另一個視窗改過或印過，就不能照舊的內容印
+        const l = await req(kv.get('relabel')) || [], cur = new Map(l.map(x => [x.id, JSON.stringify(x)]));
+        if (items.some(x => cur.get(x.id) != JSON.stringify(x))) stop('list-changed');
+        kv.put(l.filter(x => !items.some(y => y.id == x.id)), 'relabel');
+      }
+      const rs = tx.objectStore('rec'), out = [];
+      for (const rec of recs) {
+        const r = { ...rec, type: 'print', machine: cfg.machine, dept: cfg.dept, from: next, id: 'P-' + cfg.machine + next, device: cfg.device, at: now() + out.length / 1000 };
+        next += rec.count;
+        tx.objectStore('queue').put(r);
+        seq = await req(rs.add(r));
+        out.push(r);
+      }
+      kv.put({ ...cfg, next }, 'cfg');
+      if (items) kv.put(out, 'lastBatch');
       if (seq > KEEP) rs.delete(IDBKeyRange.upperBound(seq - KEEP));
       await fin;
-      return r;
+      return out;
+    }
+    const commitPrint = async rec => (await commitPrints([rec]))[0];
+    // 改標籤清單：{ id, o: 標籤內容, loc: 位置, src: 哪裡來的, time }。讀和寫在同一次交易，兩個視窗不會互相蓋掉
+    async function editList(f) {
+      const tx = db.transaction('kv', 'readwrite'), fin = done(tx), kv = tx.objectStore('kv');
+      fin.catch(() => {});
+      const l = f(await req(kv.get('relabel')) || []);
+      if (!l) { tx.abort(); throw new Error('list-changed'); }
+      kv.put(l, 'relabel'); await fin;
+      return l;
     }
     async function enqueue(item) {
       const cfg = await get('cfg') || {};
-      const r = { machine: cfg.machine, device: cfg.device, ...item, id: item.type + '-' + crypto.randomUUID(), at: now() };
+      const r = { machine: cfg.machine, device: cfg.device, dept: cfg.dept, ...item, id: item.type + '-' + crypto.randomUUID(), at: now() };
       const tx = db.transaction('queue', 'readwrite'); tx.objectStore('queue').put(r); await done(tx);
       return r;
     }
@@ -55,31 +77,31 @@
       });
     }
     // 號碼只能往前，不能退回已用過的
-    async function setup({ api, machine, next, device }) {
+    async function setup({ api, machine, next, device, dept }) {
       const tx = db.transaction('kv', 'readwrite'), fin = done(tx), kv = tx.objectStore('kv');
       fin.catch(() => {});
       const old = await req(kv.get('cfg'));
       if (old && old.machine == machine && next < old.next) { tx.abort(); throw new Error('number-back'); }
-      const cfg = { api, machine, next, device: device || (old && old.device) || crypto.randomUUID() };
+      const cfg = { api, machine, next, device: device || (old && old.device) || crypto.randomUUID(), dept: dept || (old && old.dept) || 'slit' };
       kv.put(cfg, 'cfg'); await fin;
       return cfg;
     }
     async function exportAll() {
       const kv = {};
-      for (const k of ['cfg', 'lists', 'tune']) kv[k] = await get(k);
+      for (const k of ['cfg', 'lists', 'tune', 'relabel']) kv[k] = await get(k);
       return { app: NAME, at: new Date().toISOString(), kv, queue: await pending(), rec: (await recent(KEEP)).reverse() };
     }
     async function importAll(b) {
       if (!b || b.app != NAME || !b.kv || !b.kv.lists || !Array.isArray(b.queue) || !Array.isArray(b.rec)) throw new Error('bad-backup');
       if (await get('cfg')) throw new Error('already-setup'); // 使用中的電腦不可以被舊備份蓋掉
       const tx = db.transaction(['kv', 'queue', 'rec'], 'readwrite');
-      for (const k of ['lists', 'tune']) if (b.kv[k]) tx.objectStore('kv').put(b.kv[k], k);
+      for (const k of ['lists', 'tune', 'relabel']) if (b.kv[k]) tx.objectStore('kv').put(b.kv[k], k);
       b.queue.forEach(q => tx.objectStore('queue').put(q));
       b.rec.forEach(({ seq, ...r }) => tx.objectStore('rec').add(r));
       await done(tx);
       return b.kv.cfg || null; // 交給設定畫面，請人核對最後一張標籤
     }
-    return { get, set, commitPrint, enqueue, pending, pendingCount, ack, recent, setup, exportAll, importAll };
+    return { get, set, commitPrint, commitPrints, editList, enqueue, pending, pendingCount, ack, recent, setup, exportAll, importAll };
   }
   root.openStore = openStore;
 })(self);

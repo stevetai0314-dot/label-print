@@ -122,5 +122,24 @@
     }
     return root;
   }
-  root.Label = { LAY, tuneKeys: keys(LAY), buildLabel, buildDefectLabel, setDefectNames, qtyText };
+  // 改標籤的位置對照，印在同一種標籤紙上，排在標籤前面。rows：{ n, loc, qty, text }
+  const SLIP = 9;
+  function buildSlips(rows, title) {
+    const pages = Math.ceil(rows.length / SLIP);
+    return Array.from({ length: pages }, (_, p) => {
+      const root = el('lb slip'), put = (t, x, y, w, h, mx, left) => {
+        const d = el('', `position:absolute;left:${mm(x)};top:${mm(y)};width:${mm(w)};height:${mm(h)}`), r = fit(t, w - 1, h, mx);
+        text(d, r); if (left != null) d.lastChild.style.justifyContent = left ? 'flex-start' : 'flex-end';
+        root.append(d);
+      };
+      put(`${title}　${p + 1}/${pages}`, 2, 1, 58, 7, 4, 1);
+      rows.slice(p * SLIP, (p + 1) * SLIP).forEach((r, i) => {
+        const y = 9 + i * 10;
+        root.append(el('', `position:absolute;left:${mm(2)};top:${mm(y)};width:${mm(58)};border-top:${mm(.2)} solid`));
+        put(r.n, 2, y + .5, 9, 9, 5); put(r.loc, 12, y + .4, 30, 5.2, 4.8, 1); put(r.qty, 42, y + .4, 18, 5.2, 4.8, 0); put(r.text, 12, y + 5.6, 48, 4, 3.4, 1);
+      });
+      return root;
+    });
+  }
+  root.Label = { buildSlips, LAY, tuneKeys: keys(LAY), buildLabel, buildDefectLabel, setDefectNames, qtyText };
 })(self);

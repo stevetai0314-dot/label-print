@@ -9,12 +9,13 @@ const TABS = {
   顏色: ['色號', '種類', '白色系', '新增人', '新增日期', '停用'],
   卷長: ['卷長', '單位'],
   瑕疵: ['代碼', '中文', '越南文', '停用'],
-  機台: ['機台', '最後號碼', '裝置', '最後連線'],
+  機台: ['機台', '最後號碼', '裝置', '最後連線', '部門'],
   設定: ['項目', '內容'],
   入庫已印: ['編號', '入庫編號', '數量', '種類', '時間'],
   學過料號: ['入庫寫法', '料號', '時間', '機台']
 };
-const LOG_HEAD = ['編號', '時間', '種類', '機台', '料號', '標籤規格', '顏色', '色號', '品質', '卷長', '單位', '每箱數量', '箱數', '零頭', '備註', '瑕疵', '張數', '唯一碼起', '唯一碼訖', '說明', '裝置', '收到時間', '入庫編號'];
+const LOG_HEAD = ['編號', '時間', '種類', '機台', '料號', '標籤規格', '顏色', '色號', '品質', '卷長', '單位', '每箱數量', '箱數', '零頭', '備註', '瑕疵', '張數', '唯一碼起', '唯一碼訖', '說明', '裝置', '收到時間', '入庫編號', '部門', '位置'];
+const DEPT = { slit: '整理課', wh: '倉庫' };
 const INTAKE_TAB = '入庫紀錄', INTAKE_CUSTOMER = 'Nhập kho', INTAKE_ROWS = 3000; // 只列內銷倉
 const MAX_BATCH = 100;
 
@@ -31,6 +32,7 @@ function setup() {
 function tab_(ss, name, head) {
   let sh = ss.getSheetByName(name);
   if (!sh) sh = ss.insertSheet(name);
+  if (sh.getMaxColumns() < head.length) sh.insertColumnsAfter(sh.getMaxColumns(), head.length - sh.getMaxColumns());
   if (sh.getLastRow() === 0) {
     // 全部當文字，0123 這種色號的 0 才不會不見
     sh.getRange(1, 1, sh.getMaxRows(), head.length).setNumberFormat('@');
@@ -128,6 +130,7 @@ function saveDone_(ss, items) {
 function doPost(e) {
   return reply_(function () {
     const b = JSON.parse(e.postData.contents), items = b.items || [];
+    if (b.register) return register_(b);
     if (!/^[A-Z]{1,4}$/.test(String(b.machine || ''))) throw new Error('bad machine');
     if (!Array.isArray(items) || items.length > MAX_BATCH) throw new Error('bad items');
     const lock = LockService.getScriptLock();
@@ -172,7 +175,7 @@ function saveLogs_(ss, items) {
       const o = x.o || {}, unit = { 1: 'yd', 2: 'M', 4: 'mm' }[o.un] || '';
       const from = x.from ? x.machine + x.from : '', to = x.from ? x.machine + (Number(x.from) + Number(x.count) - 1) : '';
       const df = (o.df || []).filter(function (d) { return d[0]; }).map(function (d) { return d[0].split('|').join('+') + (d[1] ? ' × ' + d[1] : ' × 整箱'); }).join('、');
-      out.push([x.id, x.time, { print: '列印', reprint: '補印', tune: '微調' }[x.type] || x.type, x.machine, o.met, x.spec, o.color, o.k, o.cls, o.len, unit, o.qty, o.cnt, o.loose, o.remark, df, x.count, from, to, x.note, x.device, now, x.src]);
+      out.push([x.id, x.time, x.job === 'relabel' ? '改標籤' : { print: '列印', reprint: '補印', tune: '微調' }[x.type] || x.type, x.machine, o.met, x.spec, o.color, o.k, o.cls, o.len, unit, o.qty, o.cnt, o.loose, o.remark, df, x.count, from, to, x.note, x.device, now, x.src, DEPT[x.dept] || '', x.loc]);
       if (x.type === 'print') combos[[o.met, o.color, o.cls, o.len, o.un].join('\t')] = true;
     });
     append_(sh, out);
@@ -211,6 +214,28 @@ function saveLearn_(ss, items) {
   append_(sh, out);
 }
 
+// 新電腦要機台號：NA、NB…，跳過用過的。同一台重問會拿到同一個（回覆斷掉也不會多佔）
+function register_(b) {
+  if (!/^[\w-]{8,60}$/.test(String(b.device || ''))) throw new Error('bad device');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet(), sh = tab_(ss, '機台', TABS.機台), rows = rows_(ss, '機台'), used = {};
+    rows.forEach(function (r) { used[r[0].toUpperCase()] = true; });
+    const mine = rows.filter(function (r) { return r[2] === b.device; }).pop();
+    if (mine) return { ok: true, machine: mine[0] };
+    const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // 沒有 I、O，跟 1、0 太像
+    for (let i = 12; i < A.length; i++) for (let j = 0; j < A.length; j++) {
+      const m = A[i] + A[j];
+      if (used[m]) continue;
+      append_(sh, [[m, '0', b.device, now_(), DEPT[b.dept] || '']]);
+      SpreadsheetApp.flush();
+      return { ok: true, machine: m };
+    }
+    throw new Error('no machine code left');
+  } finally { lock.releaseLock(); }
+}
+
 // 同一個機台號被另一台電腦用過就警告
 function touchMachine_(ss, b) {
   const sh = tab_(ss, '機台', TABS.機台), rows = rows_(ss, '機台');
@@ -219,10 +244,10 @@ function touchMachine_(ss, b) {
     if (rows[i][0] !== b.machine) continue;
     const other = rows[i][2] && rows[i][2] !== b.device && !b.claim;
     const last = Math.max(Number(rows[i][1]) || 0, Number(b.last) || 0);
-    sh.getRange(i + 2, 1, 1, 4).setValues([[b.machine, String(last), other ? rows[i][2] : txt_(b.device), now]]);
+    sh.getRange(i + 2, 1, 1, 5).setValues([[b.machine, String(last), other ? rows[i][2] : txt_(b.device), now, other ? rows[i][4] : DEPT[b.dept] || rows[i][4]]]);
     return !!other;
   }
-  append_(sh, [[b.machine, String(Number(b.last) || 0), b.device, now]]);
+  append_(sh, [[b.machine, String(Number(b.last) || 0), b.device, now, DEPT[b.dept] || '']]);
   return false;
 }
 

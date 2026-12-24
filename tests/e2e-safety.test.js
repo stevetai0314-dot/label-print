@@ -24,7 +24,7 @@ test('斷網與號碼', { timeout: 120000 }, async t => {
     await t.test('新色號：相近要提醒，斷網也能用，恢復後上傳', async () => {
       await p.bringToFront(); T.ctl.down = true; await part(p, '25 ATN'); await click(p, '[data-color=D000]'); await p.click('#k'); await p.type('#k', 'X0-55'); await p.keyboard.press('Enter'); await p.waitForSelector('#nw'); await p.type('#nw', 'Test'); await click(p, '#ns');
       A.match(await txt(p, '#ne'), /XO-55/); await click(p, '#ns'); await p.waitForFunction(() => !document.querySelector('#dlg').open); A.equal(await txt(p, '#so'), 'X0-55');
-      T.ctl.down = false; await click(p, '#sync'); await T.synced(p); A.ok(T.gas.rows('顏色').some(r => r[0] == 'X0-55' && r[3] == 'Test'));
+      T.ctl.down = false; await click(p, '#sync'); const up = () => T.gas.rows('顏色').some(r => r[0] == 'X0-55' && r[3] == 'Test'); for (let i = 0; i < 80 && !up(); i++) await wait(100); /* 畫面可能還是上傳前的「已同步」，直接等 Sheet 出現 */ A.ok(up());
     });
     await t.test('關網路重新整理還打得開、還能印', async () => {
       await p.evaluate(() => navigator.serviceWorker.ready); await wait(500); T.ctl.down = true; await p.setOfflineMode(true); await p.reload(); await p.waitForSelector('body[data-ready]'); await fill(p); await go(p); await p.setOfflineMode(false); T.ctl.down = false; await click(p, '#sync'); await T.synced(p);
