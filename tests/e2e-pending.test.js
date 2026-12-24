@@ -1,7 +1,7 @@
 const test = require('node:test'), A = require('node:assert/strict'), fs = require('fs'), { start, readSheets } = require('./browser.js'), seed = require('./fixture.js'), rows = require('./intake-fixture.js');
 test('待印清單', { timeout: 80000 }, async t => {
   const T = await start(seed, rows()), { click, val, txt, go } = T, K = '2026-12-23 09:00:00#1'; let p; fs.mkdirSync(__dirname + '/out', { recursive: true });
-  const row = k => `[data-p="${k}"]`, n = () => p.$$eval('#pl .r', e => e.length), sync = async () => { await click(p, '#sync'); await new Promise(r => setTimeout(r, 400)); await T.synced(p); };
+  const row = k => `[data-p="${k}"]`, n = () => p.$$eval('#pl .r:not(.dn)', e => e.length), sync = async () => { await click(p, '#sync'); await new Promise(r => setTimeout(r, 400)); await T.synced(p); };
   try {
     p = await T.open(); await T.setup(p); await p.waitForSelector(row(K));
     await t.test('列出內銷 4 筆，可以搜尋', async () => {
@@ -16,6 +16,16 @@ test('待印清單', { timeout: 80000 }, async t => {
       A.equal(await p.$eval('#from', e => e.hidden), true); A.match(await txt(p, row(K)), /10 × 1 ＋ 3 r/); A.doesNotMatch(await txt(p, '#pl'), /差/); await sync(); A.match(await txt(p, row(K)), /10 × 1 ＋ 3 r/); A.doesNotMatch(await txt(p, '#pl'), /差/);
       await click(p, row(K)); await click(p, '[data-sg=C0500B1NNN1]'); A.match(await txt(p, '#print'), /列印 2 張/); await go(p); await sync(); A.equal(await n(), 3);
       A.deepEqual((await readSheets(p)).map(s => s.qr[0].split(';').slice(0, 7).join(';')), ['C0500B1NNN1;D000;1;27.5;1;10;K=1234', 'C0500B1NNN1;D000;1;27.5;1;3;K=1234']);
+    });
+    await t.test('印完的留在最後做記號、不算進待印數；補印號碼不變；要印新的才給新號', async () => {
+      const mark = async () => { A.equal(await txt(p, '#pc'), '3'); A.equal(await p.$eval('#pl .r:last-child [data-p]', e => e.dataset.p), K); A.match(await txt(p, '#pl .r:last-child'), /10 × 3 ＋ 3 r[\s\S]*CZ[\s\S]*應該印過了/); A.equal(await p.$(`[data-sk="${K}"]`), null); };
+      await mark(); await p.screenshot({ path: __dirname + '/out/printed.png' }); await p.reload(); await p.waitForSelector('body[data-ready]'); await sync(); await mark();
+      const nx = await txt(p, '#nx'); await click(p, row(K)); await p.waitForSelector('[data-old]'); await p.screenshot({ path: __dirname + '/out/printed-ask.png' }); A.match(await txt(p, '#dlg'), /CZ 在 .*按過列印/); A.equal(await p.$$eval('[data-old]', e => e.length), 2); A.equal(await p.$eval('#from', e => e.hidden), true);
+      await click(p, '[data-old="0"]'); await p.waitForSelector('#go'); await p.$$eval('#dlg [data-n]', e => e.forEach(b => b.classList.contains('on') || b.click())); await click(p, '#go'); await p.waitForFunction(() => window.prints == 1); A.equal((await readSheets(p))[0].qr[0].split(';').at(-2), 'CZ37001'); A.equal(await txt(p, '#nx'), nx); await sync(); await mark();
+      await click(p, row(K)); await click(p, '[data-new]'); A.deepEqual(await p.evaluate(() => ['qty', 'cnt', 'loose'].map(i => document.getElementById(i).value)), ['10', '3', '3']); await click(p, '[data-sg=C0500B1NNN1]'); await go(p); A.notEqual(await txt(p, '#nx'), nx); await sync(); await mark();
+    });
+    await t.test('別台印的：看得到是哪台，只能到那台補印', async () => {
+      const c = await T.open(await T.br.createBrowserContext()); await T.setup(c, 'CY', '1'); await c.waitForSelector(row(K)); await click(c, row(K)); await c.waitForSelector('[data-new]'); A.match(await txt(c, '#dlg'), /請到機台 CZ/); A.equal(await c.$('[data-old]'), null); await c.browserContext().close(); await p.bringToFront();
     });
     await t.test('印完再印別的，不會扣到入庫', async () => { await val(p, '#qty', '7'); await go(p); await sync(); A.equal(T.gas.rows('列印紀錄2026').at(-1)[22] || '', ''); });
     await t.test('同步後內容沒變就不重畫，按到一半不會落空', async () => {
@@ -60,6 +70,12 @@ test('待印清單', { timeout: 80000 }, async t => {
     await t.test('斷網也能按不用印、可以復原', async () => {
       const k = '2026-12-23 11:00:00#1', b = `[data-sk="${k}"]`; T.ctl.down = true; await click(p, b); await p.waitForSelector(b + '[data-un]'); A.equal(await p.$eval('#from', e => e.hidden), true); await click(p, b); await p.waitForSelector(b + ':not([data-un])'); await click(p, b); await p.waitForSelector(b + '[data-un]');
       T.ctl.down = false; await sync(); A.ok(!T.gas.pend().pend.some(r => r[0] == k)); await p.reload(); await p.waitForSelector('body[data-ready]'); await sync(); A.equal(await p.$(row(k)), null);
+    });
+    await t.test('按更新會顯示更新中；切回網頁自動更新，不用按', async () => {
+      const add = at => T.gas.intake.push(rows.row(at, 'NY', '25A', 'A170', 'A1', '27.5 YD (25M)', 10, 1, 0)); add('2026-12-23 13:00:00');
+      T.ctl.slow = 400; await click(p, '#sync'); A.equal(await txt(p, '#sync'), '更新中…'); A.equal(await p.$(row('2026-12-23 13:00:00#1')), null); await T.synced(p); T.ctl.slow = 0; A.ok(await p.$(row('2026-12-23 13:00:00#1'))); A.equal(await txt(p, '#sync'), '● 剛剛已同步');
+      add('2026-12-23 14:00:00'); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForSelector(row('2026-12-23 14:00:00#1'));
+      T.ctl.down = true; await click(p, '#sync'); await p.waitForFunction(() => /連不上/.test(document.querySelector('#sync').textContent)); T.ctl.down = false; await sync();
     });
     await t.test('新的入庫會自己出現；完全沒寫到入庫紀錄', async () => { T.gas.intake.push(rows.row('2026-12-23 15:00:00', 'NY', '25A', 'A170', 'A1', '27.5 YD (25M)', 40, 1, 8)); await sync(); await p.waitForSelector(row('2026-12-23 15:00:00#1')); A.equal(T.gas.wrote(), 0); A.deepEqual(T.errors, []); });
   } catch (e) { if (p) await p.screenshot({ path: __dirname + '/out/fail-pending.png' }); throw e; } finally { await T.stop(); }

@@ -21,10 +21,12 @@ test('建議料號', () => {
 test('只列內銷倉、開始日期以後的', () => {
   const g = fake(seed, rows()); A.deepEqual(g.pend().pend.map(r => r[0]), [K, '2026-12-23 09:00:00#2', '2026-12-23 10:00:00#1', '2026-12-23 11:00:00#1']); A.equal(get(g)[9], 33);
 });
-test('加減對比；重傳不多扣；印滿就消失；改數量不會變新的', () => {
+test('加減對比；重傳不多扣；印滿的留 3 天做記號；改數量不會變新的', () => {
   const g = fake(seed, rows()); post(g, [pr(1, o('10', 2))]); post(g, [pr(1, o('10', 2))]); A.equal(get(g)[13], 20);
   post(g, [pr(2, o('500', 1, '', 4))]); A.equal(get(g)[13], 20, '片數不扣卷數');
-  post(g, [pr(3, o('10', 1, '3'))]); A.equal(get(g), undefined);
+  const day = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 19).replace('T', ' ');
+  post(g, [{ ...pr(3, o('10', 1, '3')), time: day(1) }]); A.deepEqual([I.left(get(g)), I.done(get(g)), get(g)[15], get(g)[16]], [0, true, day(1).slice(0, 10) + get(g)[15].slice(10), 'CZ']);
+  g.rows('入庫已印').forEach(r => { r[4] = day(4); }); A.equal(get(g), undefined, '超過 3 天不列'); g.rows('入庫已印').forEach(r => { r[4] = day(1); });
   g.intake[3][9] = '40'; A.equal(get(g)[9] - get(g)[13], 7); A.equal(g.rows('列印紀錄2026')[0][22], K); A.equal(g.wrote(), 0);
 });
 test('不用印、復原', () => {

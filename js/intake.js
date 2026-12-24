@@ -1,8 +1,8 @@
 // 入庫紀錄 → 標籤：看懂入庫的寫法、列建議料號、算還差幾卷。不碰畫面，測試共用。
 (function (root) {
   const E = root.Engine || require('./engine.js');
-  // 入庫一筆：[編號, 帶別, 規格, 顏色, 品質, 碼長, r/箱, 箱數, 餘數, 總捲數, 不良原因, 入庫人員, 內銷備註, 已印]
-  const F = { key: 0, type: 1, spec: 2, color: 3, grade: 4, len: 5, per: 6, box: 7, rem: 8, total: 9, reason: 10, staff: 11, note: 12, printed: 13 };
+  // 入庫一筆：[編號, 帶別, 規格, 顏色, 品質, 碼長, r/箱, 箱數, 餘數, 總捲數, 不良原因, 入庫人員, 內銷備註, 已印, 不用印, 最後印的時間, 哪台印的]
+  const F = { key: 0, type: 1, spec: 2, color: 3, grade: 4, len: 5, per: 6, box: 7, rem: 8, total: 9, reason: 10, staff: 11, note: 12, printed: 13, at: 15, by: 16 };
   const obj = r => Object.fromEntries(Object.entries(F).map(([k, i]) => [k, r[i]]));
 
   // 27.5 YD (25M) → 27.5 碼；1375Y → 1375 碼；73M → 73 公尺；看不懂就留空讓人選
@@ -66,16 +66,17 @@
   // 還沒上傳的列印也要先扣，不然剛印完還會顯示沒印
   const rolls = q => q.o.un == 4 ? 0 : E.boxes(q.o).reduce((a, x) => a + +x, 0); // 裁片是片數，不能跟卷數相減
   function applyQueue(rows, items) {
-    const by = {}, skip = {};
+    const by = {}, skip = {}, last = {};
     for (const q of items) {
       if (!q.src) continue;
-      if (q.type == 'print') by[q.src] = (by[q.src] || 0) + rolls(q);
+      if (q.type == 'print') { by[q.src] = (by[q.src] || 0) + rolls(q); last[q.src] = q; }
       if (q.type == 'skip') skip[q.src] = true;
       if (q.type == 'unskip') skip[q.src] = false;
     }
     return rows.map(r => {
-      if (!by[r[0]] && !(r[0] in skip)) return r;
+      if (!last[r[0]] && !(r[0] in skip)) return r;
       const z = r.slice(); z[F.printed] = (+z[F.printed] || 0) + (by[r[0]] || 0);
+      if (last[r[0]]) { z[F.at] = last[r[0]].time; z[F.by] = last[r[0]].machine; }
       if (r[0] in skip) z[14] = skip[r[0]] ? 1 : 0;
       return z;
     });
@@ -83,6 +84,8 @@
   // 同一種入庫寫法的名字，例如 TN 305B-E
   const specKey = r => (String(r.type || '').trim() + ' ' + String(r.spec || '').replace(/\s/g, '')).toUpperCase().trim();
   const left = r => (+r[F.total] || 0) - (+r[F.printed] || 0);
-  const api = { obj, specKey, fits, parseLen, parseReason, boxesFor, parseColor, suggest, applyQueue, rolls, left, GRADE };
+  // 照數量看已經印完。只代表按過列印，標籤機有沒有印出來不知道
+  const done = r => !!r[F.at] && left(r) <= 0;
+  const api = { done, obj, specKey, fits, parseLen, parseReason, boxesFor, parseColor, suggest, applyQueue, rolls, left, GRADE };
   if (typeof module == 'object' && module.exports) module.exports = api; else root.Intake = api;
 })(typeof self != 'undefined' ? self : this);

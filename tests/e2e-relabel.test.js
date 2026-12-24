@@ -43,6 +43,13 @@ test('倉庫改標籤', { timeout: 80000 }, async t => {
       await click(p, '[data-all]'); await prints(p, n + 2); const s = await readSheets(p); A.equal(s.length, 12); A.match(s[1].text, /2\/2/);
       await p.evaluate(() => document.body.classList.add('shot')); await (await p.$('#sheets .lb')).screenshot({ path: __dirname + '/out/slip.png' }); await p.evaluate(() => document.body.classList.remove('shot'));
     });
+    await t.test('顯示幾分鐘前同步；沒連到 Google 不會假裝剛同步；重新整理還記得', async () => {
+      const s = () => txt(p, '#sync'), later = m => p.evaluate(m => { const n = Date.now.bind(Date); window.realNow ??= n; Date.now = () => window.realNow() + m * 6e4; }, m);
+      await click(p, '#sync'); await p.waitForFunction(() => document.querySelector('#sync').textContent == '● 剛剛已同步'); await later(5.5); await click(p, '[data-l="0"]'); await p.waitForFunction(() => document.querySelector('#sync').textContent == '● 5 分鐘前已同步');
+      await click(p, '[data-l="1"]'); await p.waitForFunction(() => document.querySelector('#sync').textContent == '● Đã đồng bộ 5 phút trước'); await click(p, '[data-l="0"]'); await later(125); await click(p, '[data-l="0"]'); await p.waitForFunction(() => /2 小時前/.test(document.querySelector('#sync').textContent));
+      await later(0); T.ctl.down = true; await p.reload(); await p.waitForSelector('body[data-ready]'); await p.waitForFunction(() => /連不上/.test(document.querySelector('#sync').textContent)); await p.evaluate(() => window.dispatchEvent(new Event('online'))); await new Promise(r => setTimeout(r, 400)); A.match(await s(), /連不上/);
+      T.ctl.down = false; await p.evaluate(() => window.dispatchEvent(new Event('online'))); await T.synced(p); A.match(await s(), /剛剛已同步/);
+    });
     await t.test('設定裡可以拿到兩條連結', async () => {
       await click(p, '#cfgb'); await click(p, '[data-link=slit]'); A.equal(await p.$eval('#lk', e => e.value), `${T.url}#api=${encodeURIComponent(T.apiUrl)}&dept=slit`); await p.screenshot({ path: __dirname + '/out/setup.png' }); await click(p, '#dlg [data-x]');
     });

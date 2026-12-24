@@ -18,6 +18,7 @@ const LOG_HEAD = ['編號', '時間', '種類', '機台', '料號', '標籤規�
 const DEPT = { slit: '整理課', wh: '倉庫' };
 const INTAKE_TAB = '入庫紀錄', INTAKE_CUSTOMER = 'Nhập kho', INTAKE_ROWS = 3000; // 只列內銷倉
 const MAX_BATCH = 100;
+const DONE_DAYS = 3; // 印過的在待印清單上再留幾天，讓別人看得到
 
 function setup() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -93,9 +94,12 @@ function pending_(ss) {
     stamps = sh.getRange(start, 1, last - start + 1, 1).getValues();
   } catch (err) { return { ok: true, pend: null, pendErr: String((err && err.message) || err) }; }
 
-  const done = {}, skip = {};
+  const done = {}, skip = {}, mark = {}, keep = Utilities.formatDate(new Date(Date.now() - DONE_DAYS * 864e5), 'Asia/Ho_Chi_Minh', 'yyyy-MM-dd HH:mm:ss');
   rows_(ss, '入庫已印').forEach(function (r) {
-    if (r[3] === '列印') done[r[1]] = (done[r[1]] || 0) + (Number(r[2]) || 0); else skip[r[1]] = r[3] === '不用印';
+    if (r[3] === '列印') {
+      done[r[1]] = (done[r[1]] || 0) + (Number(r[2]) || 0);
+      if (!mark[r[1]] || r[4] >= mark[r[1]][0]) mark[r[1]] = [r[4], (/^P-([A-Z]+)/.exec(r[0]) || [])[1] || ''];
+    } else skip[r[1]] = r[3] === '不用印';
   });
   const nth = {}, out = [], n = function (x) { return Number(String(x).replace(/,/g, '')) || 0; };
   let first = '';
@@ -107,9 +111,9 @@ function pending_(ss) {
     nth[at] = (nth[at] || 0) + 1;
     if (start > 2 && at === first) return; // 這一秒可能被切掉一半，編號會錯
     if (at.slice(0, 10) < from || r[10].trim() !== INTAKE_CUSTOMER) return;
-    const key = at + '#' + nth[at], total = n(r[9]) || n(r[6]) * n(r[7]) + n(r[8]), got = done[key] || 0;
-    if (total - got <= 0 || skip[key]) return;
-    out.push([key, r[1], r[2], r[3], r[4], r[5], n(r[6]), n(r[7]), n(r[8]), total, r[11], r[12], r[14], got]);
+    const key = at + '#' + nth[at], total = n(r[9]) || n(r[6]) * n(r[7]) + n(r[8]), got = done[key] || 0, m = mark[key] || ['', ''];
+    if (skip[key] || (total - got <= 0 && !(m[0] >= keep))) return;
+    out.push([key, r[1], r[2], r[3], r[4], r[5], n(r[6]), n(r[7]), n(r[8]), total, r[11], r[12], r[14], got, 0, m[0], m[1]]);
   });
   return { ok: true, pend: out, more: start > 2 && first.slice(0, 10) >= from };
 }

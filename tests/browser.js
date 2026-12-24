@@ -7,7 +7,8 @@ exports.start = async (seed, intake) => {
   const web = http.createServer((q, r) => { let f = decodeURIComponent(q.url.split('?')[0]).slice(1) || 'index.html'; f = path.join(ROOT, f); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': TYPE[f.split('.').pop()] || 'text/plain' }); r.end(fs.readFileSync(f)); });
   const api = http.createServer((q, r) => {
     if (ctl.down) return q.socket.destroy();
-    let b = ''; q.on('data', c => b += c).on('end', () => {
+    let b = ''; q.on('data', c => b += c).on('end', async () => {
+      if (ctl.slow) await new Promise(k => setTimeout(k, ctl.slow));
       const out = q.method === 'POST' ? (ctl.posts++, gas.post(b)) : /[?&]p=1/.test(q.url) ? gas.pend() : gas.get(new URL(q.url, 'http://x').searchParams.get('m'));
       if (ctl.loseReply && q.method === 'POST') return q.socket.destroy(); // 寫進去了，但回覆斷掉
       r.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }); r.end(JSON.stringify(out));
