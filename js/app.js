@@ -16,6 +16,7 @@
   let pend = await db.get('pend') || null, queue = [], link = null, tab = await db.get('tab') || 'pend';
   let list = await db.get('relabel') || [], lastBatch = await db.get('lastBatch') || null, edit = '', loc = '';
   const wh = () => cfg?.dept == 'wh';
+  let flip = !!(await db.get('flip')), paper = await db.get('paper') || 'p'; // 這台的標籤紙：p 撕短邊、l 撕長邊（內容轉 90 度）
   let syncAt = await db.get('syncAt') || 0; // 最後一次真的連到 Google 的時間
   let asked = false; // 有人按了更新，還沒跑完
   const code = n => cfg.machine + n;
@@ -159,7 +160,7 @@
     }).join('');
     $('#clss').innerHTML = ['1', '2', '3', '7', '9', '0'].map(c => `<button data-cls="${c}" class="${s.cls == c ? 'on' : ''}">${c}</button>`).join('');
     $('#ql').textContent = t(s.un == 4 ? 'pcs' : 'qty'); $$('.qu').forEach(e => e.textContent = unit(s).trim());
-    paintDefects(); paintRecent(); paintPending(); paintList(); live();
+    paintDefects(); paintRecent(); paintPending(); paintList(); paintPaper(); live();
     if (!$('#tuner').hidden) paintTuner();
   }
   // 內容沒變就不重畫。按下去的瞬間按鈕被換掉，那一下會沒作用
@@ -415,12 +416,26 @@
     if (r.tight) throw new Error(t('tight'));
     return E.defects(o).length > 1 ? [r.el, Label.buildDefectLabel(o, op)] : [r.el];
   }
+  function paintPaper() {
+    const [w, h] = paper == 'l' ? [102, 62] : [62, 102];
+    $('#page').textContent = `@page{size:${w}mm ${h}mm;margin:0}`;
+    setHtml($('#paper summary'), `${t('pq')}　${w / 10} × ${h / 10} cm${flip ? '　' + t('flip') : ''}`);
+    setHtml($('#paper div'), `${t('paper')}<div class="pair">${['p', 'l'].map(k => `<button data-paper="${k}" class="${k == paper ? 'on' : ''}">${t('p' + k)}</button>`).join('')}</div><div class="pair"><button data-flip class="${flip ? 'on' : ''}">${t('flip')}</button><button data-try>${t('try')}</button></div>${t('pnote', w, h)}`);
+  }
   async function sendToPrinter(els) {
-    const box = $('#sheets'); box.replaceChildren(...els);
+    paintPaper();
+    const box = $('#sheets'); box.replaceChildren(...(paper == 'l' || flip ? els.map(e => { const d = document.createElement('div'); d.className = 'pg' + (paper == 'l' ? ' l' : '') + (flip ? ' f' : ''); d.append(e); return d; }) : els));
     await document.fonts.ready; // 視窗在背景時畫面不會更新，最多等 0.3 秒，不能卡住
     await new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 300); });
     const title = document.title; document.title = 'label';
     try { window.print(); } finally { document.title = title; }
+  }
+  // 試印：不扣號碼、不記錄。表單沒填好就用清單裡的第一個料號當樣本
+  async function tryPrint() {
+    if (!cfg || printing || !IDX.length) return;
+    const o = missing().length ? { ...blank(), met: IDX[0].m, color: 'A170', len: '27.5', un: 1, qty: '10' } : s;
+    printing = true;
+    try { await sendToPrinter([Label.buildLabel(o, { ...opts(o, o.qty, 'TEST'), qr: true }).el]); } finally { printing = false; }
   }
   function firstGap() {
     const m = E.missing(s);
@@ -594,6 +609,9 @@
     if (d.tab) { tab = d.tab; await db.set('tab', tab); paintPending(); paintRecent(); if (tab == 'pend') sync(); }
     else if (d.p) fromIntake(d.p);
     else if (d.dn) askDone(d.dn);
+    else if ('flip' in d) { flip = !flip; await db.set('flip', flip); paintPaper(); }
+    else if ('try' in d) tryPrint();
+    else if (d.paper) { paper = d.paper; await db.set('paper', paper); paintPaper(); }
     else if ('all' in d) printAll();
     else if ('lb' in d) reprintBatch();
     else if (d.ed) { const x = list.find(y => y.id == d.ed); if (x) { load(x.o); edit = x.id; loc = $('#loc').value = x.loc; paint(); $('#qty').focus(); } }
