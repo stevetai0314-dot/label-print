@@ -1,7 +1,7 @@
 const test = require('node:test'), A = require('node:assert/strict'), fs = require('fs'), { start, readSheets } = require('./browser.js'), seed = require('./fixture.js'), rows = require('./intake-fixture.js');
 test('待印清單', { timeout: 80000 }, async t => {
   const T = await start(seed, rows()), { click, val, txt, go } = T, K = '2026-12-23 09:00:00#1'; let p; fs.mkdirSync(__dirname + '/out', { recursive: true });
-  const row = k => `[data-p="${k}"]`, n = () => p.$$eval('#pl .r:not(.dn)', e => e.length), sync = async () => { await click(p, '#sync'); await new Promise(r => setTimeout(r, 400)); await T.synced(p); };
+  const row = k => `[data-p="${k}"]`, n = () => p.$$eval('#pl .r', e => e.length), sync = async () => { await click(p, '#sync'); await new Promise(r => setTimeout(r, 400)); await T.synced(p); };
   try {
     p = await T.open(); await T.setup(p); await p.waitForSelector(row(K));
     await t.test('列出內銷 4 筆，可以搜尋', async () => {
@@ -17,15 +17,15 @@ test('待印清單', { timeout: 80000 }, async t => {
       await click(p, row(K)); await click(p, '[data-sg=C0500B1NNN1]'); A.match(await txt(p, '#print'), /列印 2 張/); await go(p); await sync(); A.equal(await n(), 3);
       A.deepEqual((await readSheets(p)).map(s => s.qr[0].split(';').slice(0, 7).join(';')), ['C0500B1NNN1;D000;1;27.5;1;10;K=1234', 'C0500B1NNN1;D000;1;27.5;1;3;K=1234']);
     });
-    await t.test('印完的留在最後做記號、不算進待印數；補印號碼不變；要印新的才給新號', async () => {
-      const mark = async () => { A.equal(await txt(p, '#pc'), '3'); A.equal(await p.$eval('#pl .r:last-child [data-p]', e => e.dataset.p), K); A.match(await txt(p, '#pl .r:last-child'), /10 × 3 ＋ 3 r[\s\S]*CZ[\s\S]*應該印過了/); A.equal(await p.$(`[data-sk="${K}"]`), null); };
-      await mark(); await p.screenshot({ path: __dirname + '/out/printed.png' }); await p.reload(); await p.waitForSelector('body[data-ready]'); await sync(); await mark();
-      const nx = await txt(p, '#nx'); await click(p, row(K)); await p.waitForSelector('[data-old]'); await p.screenshot({ path: __dirname + '/out/printed-ask.png' }); A.match(await txt(p, '#dlg'), /CZ 在 .*按過列印/); A.equal(await p.$$eval('[data-old]', e => e.length), 2); A.equal(await p.$eval('#from', e => e.hidden), true);
+    await t.test('印完就從待印移到印過的，搜尋時會提示；補印號碼不變；要印新的才給新號', async () => {
+      const mark = async () => { A.equal(await txt(p, '#pc'), '3'); A.equal(await n(), 3); A.equal(await p.$(row(K)), null); A.equal(await p.$eval('#rl .r [data-dn]', e => e.dataset.dn), K); A.equal(await p.$$eval('#rl .r', e => e.length), 1, '同一筆不能列兩次'); A.match(await txt(p, '#rl .r'), /10 × 3 ＋ 3 r[\s\S]*CZ[\s\S]*應該印過了/); };
+      await mark(); await val(p, '#pq', '50b 1234'); A.equal(await n(), 0); A.match(await txt(p, '#ph'), /印過的有 1 筆：50B 1234.*CZ/); await p.screenshot({ path: __dirname + '/out/hint.png' }); await click(p, '#ph [data-tab]'); A.equal(await p.$eval('#pend', e => e.hidden), true); A.equal(await p.$eval('#rl', e => e.hidden), false); await p.screenshot({ path: __dirname + '/out/printed.png' }); await val(p, '#pq', '999'); A.match(await txt(p, '#rl'), /找不到/); await val(p, '#pq', ''); A.equal(await p.$eval('#ph', e => e.hidden), true); await click(p, '.tabs [data-tab=pend]'); await p.reload(); await p.waitForSelector('body[data-ready]'); await sync(); await mark();
+      const did = `[data-dn="${K}"]`, nx = await txt(p, '#nx'); await click(p, did); await p.waitForSelector('[data-old]'); await p.screenshot({ path: __dirname + '/out/printed-ask.png' }); A.match(await txt(p, '#dlg'), /CZ 在 .*按過列印/); A.equal(await p.$$eval('[data-old]', e => e.length), 2); A.equal(await p.$eval('#from', e => e.hidden), true);
       await click(p, '[data-old="0"]'); await p.waitForSelector('#go'); await p.$$eval('#dlg [data-n]', e => e.forEach(b => b.classList.contains('on') || b.click())); await click(p, '#go'); await p.waitForFunction(() => window.prints == 1); A.equal((await readSheets(p))[0].qr[0].split(';').at(-2), 'CZ37001'); A.equal(await txt(p, '#nx'), nx); await sync(); await mark();
-      await click(p, row(K)); await click(p, '[data-new]'); A.deepEqual(await p.evaluate(() => ['qty', 'cnt', 'loose'].map(i => document.getElementById(i).value)), ['10', '3', '3']); await click(p, '[data-sg=C0500B1NNN1]'); await go(p); A.notEqual(await txt(p, '#nx'), nx); await sync(); await mark();
+      await click(p, did); await click(p, '[data-new]'); A.deepEqual(await p.evaluate(() => ['qty', 'cnt', 'loose'].map(i => document.getElementById(i).value)), ['10', '3', '3']); await click(p, '[data-sg=C0500B1NNN1]'); await go(p); A.notEqual(await txt(p, '#nx'), nx); await sync(); await mark();
     });
     await t.test('別台印的：看得到是哪台，只能到那台補印', async () => {
-      const c = await T.open(await T.br.createBrowserContext()); await T.setup(c, 'CY', '1'); await c.waitForSelector(row(K)); await click(c, row(K)); await c.waitForSelector('[data-new]'); A.match(await txt(c, '#dlg'), /請到機台 CZ/); A.equal(await c.$('[data-old]'), null); await c.browserContext().close(); await p.bringToFront();
+      const c = await T.open(await T.br.createBrowserContext()); await T.setup(c, 'CY', '1'); await c.waitForSelector(`[data-dn="${K}"]`); await click(c, `[data-dn="${K}"]`); await c.waitForSelector('[data-new]'); A.match(await txt(c, '#dlg'), /請到機台 CZ/); A.equal(await c.$('[data-old]'), null); await c.browserContext().close(); await p.bringToFront();
     });
     await t.test('印完再印別的，不會扣到入庫', async () => { await val(p, '#qty', '7'); await go(p); await sync(); A.equal(T.gas.rows('列印紀錄2026').at(-1)[22] || '', ''); });
     await t.test('同步後內容沒變就不重畫，按到一半不會落空', async () => {

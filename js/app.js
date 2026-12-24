@@ -165,7 +165,14 @@
   // 內容沒變就不重畫。按下去的瞬間按鈕被換掉，那一下會沒作用
   function setHtml(e, h) { if (e._h !== h) { e.innerHTML = h; e._h = h; } }
   function paintRecent() {
-    setHtml($('#rl'), rec.map((r, i) => `<div class="r"><button class="go" data-rec="${i}"><span class="big"><span>${esc(spec(r.o.met))}</span><span>${esc(E.colorText(r.o))}</span></span>${esc(r.o.len)} ${UNIT[r.o.un]}　${esc(qtyLine(r.o))}</button><small><span>${esc(r.time.slice(5, 16))}　${r.count}${t('sheets')}${E.defects(r.o).length ? '　' + t('def') : ''}</span><button data-re="${i}">${t('again')}</button></small></div>`).join(''));
+    const mine = (r, i) => `<div class="r"><button class="go" data-rec="${i}"><span class="big"><span>${esc(spec(r.o.met))}</span><span>${esc(E.colorText(r.o))}</span></span>${esc(r.o.len)} ${UNIT[r.o.un]}　${esc(qtyLine(r.o))}</button><small><span>${esc(r.time.slice(5, 16))}　${r.count}${t('sheets')}${E.defects(r.o).length ? '　' + t('def') : ''}</span><button data-re="${i}">${t('again')}</button></small></div>`;
+    if (wh()) return setHtml($('#rl'), rec.map(mine).join(''));
+    // 整理課：每一台從待印印出的（Google 端留 3 天）＋這台自己輸入印的，新的在上面
+    const rows = printedRows(), has = new Set(rows.map(z => z[0])), q = words();
+    const own = rec.map((r, i) => ({ r, i })).filter(x => !x.r.src || !has.has(x.r.src));
+    const l = [...rows.map(z => ({ at: z[15], text: rowText(z), card: () => didCard(z) })), ...own.map(({ r, i }) => ({ at: r.time, text: [spec(r.o.met), E.colorText(r.o), r.o.met, r.o.len, r.o.remark].join(''), card: () => mine(r, i) }))]
+      .filter(x => found(x.text, q)).sort((x, y) => x.at < y.at ? 1 : -1).slice(0, SHOW);
+    setHtml($('#rl'), `<div class="n" style="margin:0 0 6px">${t('didn')}</div>` + (l.map(x => x.card()).join('') || `<div class="n">${t(q.length ? 'none2' : 'did0')}</div>`));
   }
   function load(o) {
     link = null; edit = ''; s = { ...blank(), ...structuredClone(o) }; delete s.inch;
@@ -205,27 +212,42 @@
   const todo = (z, r) => { const b = I.boxesFor(I.left(z), num(r.per), num(r.box)); return b.loose || b.cnt > 1 || b.qty == r.per ? { per: b.qty, box: b.cnt, rem: b.loose } : { rem: b.qty }; };
   const seenAt = k => k.slice(5, 16);
   function openRows() {
-    return I.applyQueue(pend?.rows || [], queue).filter(r => skipped.has(r[0]) || (!r[14] && (I.left(r) > 0 || I.done(r)))); // 印過的留著做記號
+    return I.applyQueue(pend?.rows || [], queue).filter(r => skipped.has(r[0]) || (!r[14] && I.left(r) > 0));
+  }
+  // 印過的（整筆或一部分）。只代表按過列印，標籤機有沒有印出來不知道
+  const printedRows = () => I.applyQueue(pend?.rows || [], queue).filter(r => r[15] && !r[14]);
+  const words = () => $('#pq').value.trim().split(/\s+/).map(x => nrm(E.bare(x))).filter(Boolean);
+  const rowText = r => [r[1], r[2], r[1], r[3], r[5], r[10], r[11], r[12]].join('');
+  const found = (x, qs) => { const z = nrm(E.bare(x)); return qs.every(q => z.includes(q)); };
+  const rowName = r => esc(r.spec) + (r.type && r.type != 'NY' ? ' ' + esc(r.type) : '');
+  function didCard(z) {
+    const r = I.obj(z), all = I.done(z), n = all ? rowQty(r) : num(r.printed) ? r.printed + ' / ' + r.total + ' r' : '';
+    return `<div class="r"><button class="go" data-dn="${esc(r.key)}"><span class="big"><span>${rowName(r)}</span><span>${esc(nice(r.color))}</span></span>${esc(r.len)}　${esc(n)}<span class="who">${esc(r.staff)}</span></button><small><span>${esc(seenAt(r.at))}　${esc(r.by)}</span><span class="mk">✓ ${t(all ? 'maybe' : 'some')}</span></small></div>`;
   }
   function paintPending() {
     const now = tab == 'rl' ? 'rl' : wh() ? 'rel' : 'pend';
-    $$('[data-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tab == now); b.hidden = b.dataset.tab == (wh() ? 'pend' : 'rel'); }); ['pend', 'rel', 'rl'].forEach(k => $('#' + k).hidden = k != now);
-    const all = openRows(), qs = $('#pq').value.trim().split(/\s+/).map(x => nrm(E.bare(x))).filter(Boolean);
-    const hit = all.filter(r => { const z = nrm(E.bare([r[1], r[2], r[1], r[3], r[5], r[10], r[11], r[12]].join(''))); return qs.every(q => z.includes(q)); }).reverse();
+    $('#pq').hidden = wh(); $('.tabs [data-tab=rl]').textContent = t(wh() ? 'rec2' : 'did');
+    $$('.tabs [data-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tab == now); b.hidden = b.dataset.tab == (wh() ? 'pend' : 'rel'); }); ['pend', 'rel', 'rl'].forEach(k => $('#' + k).hidden = k != now);
+    const all = openRows(), qs = words();
+    const hit = all.filter(r => found(rowText(r), qs)).reverse();
     const top = r => qs.some(q => nrm(r[2]).startsWith(q)) ? 0 : 1; // 找 50B 時，150B 排後面
-    hit.sort((a, b) => I.done(a) - I.done(b) || top(a) - top(b)); // 印過的排最後
-    $('#pc').textContent = pend?.rows ? all.filter(r => !skipped.has(r[0]) && !I.done(r)).length : '';
+    hit.sort((a, b) => top(a) - top(b));
+    $('#pc').textContent = pend?.rows ? all.filter(r => !skipped.has(r[0])).length : '';
+    // 找的東西不在待印，但印過了：直接講，不要讓人以為還沒同步
+    const did = qs.length ? printedRows().filter(r => I.done(r) && found(rowText(r), qs)).sort((a, b) => a[15] < b[15] ? 1 : -1) : [];
+    $('#ph').hidden = !did.length;
+    setHtml($('#ph'), did.length ? t('hint', did.length) + did.slice(0, 3).map(z => { const r = I.obj(z); return `<b>${rowName(r)} ${esc(nice(r.color))}　${esc(seenAt(r.at))}　${esc(r.by)}</b>`; }).join('') + `<button data-tab="rl">${t('hintgo')}</button>` : '');
     const m = [!pend ? '' : pend.old ? t('pold') : pend.err ? t('perr') + pend.err : !pend.rows ? t('pno') : !all.length ? t('pnone') : !hit.length ? t('none2') : hit.length > SHOW ? t('pcap', SHOW, hit.length) : '', pend?.more ? t('pmore') : '', pend?.at ? t('pat') + pend.at.slice(11, 16) : ''].filter(Boolean);
     $('#pm').textContent = m.join('　');
     setHtml($('#pl'), hit.slice(0, SHOW).map(z => {
-      const r = I.obj(z), sk = skipped.has(r.key), dn = I.done(z) && !sk, mk = `✓ ${t(dn ? 'maybe' : 'some')}`;
-      return `<div class="r ${link?.key == r.key ? 'on' : ''} ${sk ? 'sk' : ''} ${dn ? 'dn' : ''}"><button class="go" data-p="${esc(r.key)}" ${sk ? 'disabled' : ''}><span class="big"><span>${esc(r.spec)}${r.type && r.type != 'NY' ? ' ' + esc(r.type) : ''}</span><span>${esc(nice(r.color))}</span></span>${esc(r.len)}　${esc(rowQty(dn ? r : todo(z, r)))}<span class="who">${esc(r.staff)}</span></button>${r.at && !dn ? `<small><span class="mk">${mk}　${esc(seenAt(r.at))}　${esc(r.by)}</span></small>` : ''}<small><span>${dn ? esc(seenAt(r.at)) + '　' + esc(r.by) : esc(seenAt(r.key)) + '　' + esc(r.grade)}</span>${dn ? `<span class="mk">${mk}</span>` : `<button data-sk="${esc(r.key)}" ${sk ? 'data-un="1"' : ''}>${t(sk ? 'undoSkip' : 'skip')}</button>`}</small></div>`;
+      const r = I.obj(z), sk = skipped.has(r.key), part = r.at && !sk;
+      return `<div class="r ${link?.key == r.key ? 'on' : ''} ${sk ? 'sk' : ''}"><button class="go" data-p="${esc(r.key)}" ${sk ? 'disabled' : ''}><span class="big"><span>${esc(r.spec)}${r.type && r.type != 'NY' ? ' ' + esc(r.type) : ''}</span><span>${esc(nice(r.color))}</span></span>${esc(r.len)}　${esc(rowQty(todo(z, r)))}<span class="who">${esc(r.staff)}</span></button>${part ? `<small><span class="mk">✓ ${t('some')}　${esc(seenAt(r.at))}　${esc(r.by)}</span></small>` : ''}<small><span>${esc(seenAt(r.key))}　${esc(r.grade)}</span><button data-sk="${esc(r.key)}" ${sk ? 'data-un="1"' : ''}>${t(sk ? 'undoSkip' : 'skip')}</button></small></div>`;
     }).join(''));
   }
-  $('#pq').addEventListener('input', paintPending);
+  $('#pq').addEventListener('input', () => { paintPending(); paintRecent(); });
   // 點到印過的：先問是要補印，還是真的要新的
   async function askDone(key) {
-    const z = openRows().find(r => r[0] == key); if (!z) return;
+    const z = printedRows().find(r => r[0] == key); if (!z) return;
     const r = I.obj(z), mine = (await db.recent(3000)).filter(x => x.src == key).reverse();
     const d = dlg(`<h2>${t('mt')}</h2><div>${esc([r.spec, nice(r.color), r.len, rowQty(r)].join('　'))}</div><div class="n">${t('mn', esc(r.by), esc(r.at.slice(5, 16)))}</div>
       ${mine.length ? `<div style="margin-top:12px;font-weight:600">${t('mre')}</div><div class="ch" style="margin:6px 0">${mine.map((x, i) => `<button data-old="${i}">${x.machine}${x.from}${x.count > 1 ? ' ～ ' + x.machine + (x.from + x.count - 1) : ''}</button>`).join('')}</div>` : `<div class="n">${t('moth', esc(r.by))}</div>`}
@@ -234,7 +256,7 @@
     d.querySelector('[data-new]').onclick = () => { d.close(); fromIntake(key); };
   }
   function fromIntake(key) {
-    const z = openRows().find(r => r[0] == key); if (!z) return;
+    const z = [...openRows(), ...printedRows()].find(r => r[0] == key); if (!z) return;
     const r = I.obj(z), todoN = I.done(z) ? +r.total || 0 : I.left(z), c = I.parseColor(r.color, GEN, KS), l = I.parseLen(r.len), why = I.parseReason(r.reason, r.grade, DEF.map(d => d[0]));
     const df = blank().df; if (why) df[0] = [why, ''];
     load({ ...blank(), color: c.color, k: c.k, ...l, cls: I.GRADE[r.grade] || '', ...I.boxesFor(todoN, num(r.per), num(r.box)), df });
@@ -494,8 +516,8 @@
         cfg = await db.get('cfg');
         const r = await api(cfg.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ machine: cfg.machine, device: cfg.device, dept: cfg.dept, last: cfg.next - 1, items }) });
         const ok = new Set(r.saved || []);
-        if (pend?.rows && items.some(q => q.src && ok.has(q.id))) { pend = { ...pend, rows: I.applyQueue(pend.rows, items.filter(q => ok.has(q.id))) }; await db.set('pend', pend); }
-        await db.ack(r.saved || []);
+        const cut = pend?.rows && items.some(q => q.src && ok.has(q.id)) ? { ...pend, rows: I.applyQueue(pend.rows, items.filter(q => ok.has(q.id))) } : null;
+        await db.ack(r.saved || [], cut); ({ queue, pend } = await db.snapshot());
         if (conflict != !!r.conflict) { conflict = !!r.conflict; await db.set('conflict', conflict); }
         net = 'on'; wait = await db.pendingCount(); status();
         if (items.length && !(r.saved || []).length) break;
@@ -511,8 +533,8 @@
     await refresh();
     if (again) { const p = again == 'pull'; again = false; sync(p); }
   }
-  const RECENT = () => wh() ? 60 : 12; // 倉庫一次印很多張
-  async function refresh() { cfg = await db.get('cfg'); queue = await db.pending(); wait = queue.length; pend = await db.get('pend') || null; rec = await db.recent(RECENT()); list = await db.get('relabel') || []; lastBatch = await db.get('lastBatch') || null; paintRecent(); paintPending(); paintList(); status(); if (cfg) live(); }
+  const RECENT = () => 60;
+  async function refresh() { cfg = await db.get('cfg'); ({ queue, pend } = await db.snapshot()); wait = queue.length; rec = await db.recent(RECENT()); list = await db.get('relabel') || []; lastBatch = await db.get('lastBatch') || null; paintRecent(); paintPending(); paintList(); status(); if (cfg) live(); }
 
   /* ---------- 設定 ---------- */
   // 設定連結：#api=網址&dept=wh。# 後面的字不會送到網站
@@ -569,8 +591,9 @@
     const b = e.target.closest('button,#side .c'); if (!b || b.closest('dialog') || printing) return; // 列印完成前不換資料
     const d = b.dataset;
     if (b.closest('#tuner')) return tuner(d);
-    if (d.tab) { tab = d.tab; await db.set('tab', tab); paintPending(); if (tab == 'pend') sync(); }
-    else if (d.p) { const z = openRows().find(r => r[0] == d.p); if (z && I.done(z)) askDone(d.p); else fromIntake(d.p); }
+    if (d.tab) { tab = d.tab; await db.set('tab', tab); paintPending(); paintRecent(); if (tab == 'pend') sync(); }
+    else if (d.p) fromIntake(d.p);
+    else if (d.dn) askDone(d.dn);
     else if ('all' in d) printAll();
     else if ('lb' in d) reprintBatch();
     else if (d.ed) { const x = list.find(y => y.id == d.ed); if (x) { load(x.o); edit = x.id; loc = $('#loc').value = x.loc; paint(); $('#qty').focus(); } }

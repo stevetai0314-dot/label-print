@@ -68,7 +68,18 @@
     // 照發生的先後上傳，「不用印」和「復原」才不會顛倒
     const pending = async n => (await req(db.transaction('queue').objectStore('queue').getAll())).sort((a, b) => (a.at || 0) - (b.at || 0)).slice(0, n);
     const pendingCount = () => req(db.transaction('queue').objectStore('queue').count());
-    async function ack(ids) { const tx = db.transaction('queue', 'readwrite'); ids.forEach(i => tx.objectStore('queue').delete(i)); await done(tx); }
+    // 上傳好的從待上傳拿掉，同時把扣過的待印清單存起來。分兩次做的話，中間會扣兩次
+    async function ack(ids, pend) {
+      const tx = db.transaction(['queue', 'kv'], 'readwrite');
+      ids.forEach(i => tx.objectStore('queue').delete(i));
+      if (pend) tx.objectStore('kv').put(pend, 'pend');
+      await done(tx);
+    }
+    // 待上傳和待印清單要在同一個時間點讀
+    async function snapshot() {
+      const tx = db.transaction(['queue', 'kv']), a = req(tx.objectStore('queue').getAll()), b = req(tx.objectStore('kv').get('pend'));
+      return { queue: (await a).sort((x, y) => (x.at || 0) - (y.at || 0)), pend: await b || null };
+    }
     async function recent(n) {
       const out = [], c = db.transaction('rec').objectStore('rec').openCursor(null, 'prev');
       return new Promise((ok, no) => {
@@ -101,7 +112,7 @@
       await done(tx);
       return b.kv.cfg || null; // 交給設定畫面，請人核對最後一張標籤
     }
-    return { get, set, commitPrint, commitPrints, editList, enqueue, pending, pendingCount, ack, recent, setup, exportAll, importAll };
+    return { get, set, commitPrint, commitPrints, editList, enqueue, pending, pendingCount, ack, snapshot, recent, setup, exportAll, importAll };
   }
   root.openStore = openStore;
 })(self);
