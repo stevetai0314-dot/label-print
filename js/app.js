@@ -43,19 +43,19 @@
   const combos = m => P[m]?.combos || [];
   const spec = m => m ? E.specText(m) : '';
 
-  const FN = { F: ['阻燃', 'chống cháy'], W: ['高周波', 'cao tần'], S: ['抗靜電', 'chống tĩnh điện'], L: ['耐加硫', 'chịu lưu hóa'], M: ['多次膠', 'nhiều lớp keo'] };
+  const FN = { F: ['阻燃', 'chống cháy'], W: ['高周波', 'cao tần'], S: ['抗靜電', 'chống tĩnh điện'], L: ['耐加硫', 'chống lưu huỳnh'], M: ['多次膠', 'nhiều lớp keo'] };
   function desc(m) {
     const p = E.parts(m), o = [];
     o.push({ A1: ['一般勾', 'gai thường'], B1: ['一般毛', 'lông thường'], AA: ['TN 勾', 'gai TN'], BA: ['TN 毛', 'lông TN'] }[p.face]);
     o.push(m.slice(5, 11) == 'A1NNN2' ? ['兩邊有勾、中間沒勾', 'gai hai bên, giữa không gai'] : { 1: ['有邊', 'có biên'], X: ['無邊', 'không biên'], H: ['高緯密', 'mật độ cao'], K: ['高緯密、無邊', 'mật độ cao, không biên'], 5: ['進口回來的貨', 'hàng nhập về'] }[p.end]);
-    o.push(p.fn == 'Y' ? (p.end == '1' ? ['抗 QUV 黃變', 'chống vàng QUV'] : ['耐酚黃', 'chống vàng phenol']) : FN[p.fn]);
-    if (p.g != 'N' && p.z != 'N') o.push(['自黏膠 ' + m.slice(7, 10), 'keo dán ' + m.slice(7, 10)]);
+    o.push(p.fn == 'Y' ? (p.end == '1' ? ['抗 QUV 黃變', 'chống biến vàng QUV'] : ['耐酚黃', 'chống biến vàng phenol']) : FN[p.fn]);
+    if (p.g != 'N' && p.z != 'N') o.push(['自黏膠 ' + m.slice(7, 10), 'keo tự dính ' + m.slice(7, 10)]);
     return o.filter(Boolean).map(x => x[lang]).join('、');
   }
 
   /* ---------- 用標籤找料號（不從入庫來的，例如台灣進口貨） ---------- */
   const KIND = { std: ['一般', 'Thường'], in: ['進口', 'Hàng nhập'], no: ['無邊', 'Không biên'], hi: ['高緯密', 'Mật độ cao'] };
-  const SP = { N: ['無', 'Không'], ...FN, UV: ['抗黃變 UV', 'Chống vàng UV'], PY: ['耐酚黃', 'Chống vàng phenol'], SL: ['自黏膠', 'Keo dán'], etc: ['其他', 'Khác'] };
+  const SP = { N: ['無', 'Không'], ...FN, UV: ['抗黃變 UV', 'Chống biến vàng UV'], PY: ['耐酚黃', 'Chống biến vàng phenol'], SL: ['自黏膠', 'Keo tự dính'], etc: ['其他', 'Khác'] };
   const FACE = { A1: 'A', B1: 'B', AA: 'ATN', BA: 'BTN' };
   let flt = {};
   function traits(m) {
