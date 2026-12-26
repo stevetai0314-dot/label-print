@@ -107,7 +107,7 @@
     return { el: root, tight };
   }
 
-  // 一箱有好幾種瑕疵時多印的那張，沒有 QR
+  // 只給舊紀錄補印用：v20 以前一箱好幾種瑕疵時多印的那張，沒有 QR
   function buildDefectLabel(o, opt) {
     const root = el('lb'), rows = o.df.map((d, i) => [d, i]).filter(([d]) => d[0]), h = 60 / rows.length;
     const lay = [['ver', 1, 1, 60, 7], ['spec', 1, 8, 40, 14, 11], ['color', 41, 8, 20, 14, 11], ['head', 1, 22, 60, 8, 5.5], ...rows.flatMap(([, i], j) => [['def' + i, 1, 30 + h * j, 41, h, 9], ['dq' + i, 42, 30 + h * j, 19, h, 11]]), ['len', 1, 90, 30, 11, 11], ['date', 31, 90, 30, 11, 4]];

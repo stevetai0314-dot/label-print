@@ -14,6 +14,12 @@ test('QR 欄位', () => {
   A.equal(E.qrText(o, '3', 'X1'), 'C0250AANNN1;A170;1;27.5;1;3;1;;;AAA01;3;X1;');
   A.match(E.qrText(O({ df: [['帶子破洞|Đai bị rách', '10']] }), '10', 'X1'), /^[\x20-\x7e]*;T=[\w+/=]+\|Dai bi rach;10;X1;$/);
 });
+test('一張只寫一種瑕疵：混瑕疵的箱子拆成一種一張', () => {
+  const o = O({ qty: '10', cnt: 2, df: [['A', '6'], ['', ''], ['B', '4']] }), l = E.perDefect(o);
+  A.deepEqual(l.map(x => [x.qty, x.cnt, E.defects(x)]), [['6', 2, [['A', '']]], ['4', 2, [['B', '']]]]);
+  A.match(E.qrText(l[1], l[1].qty, 'X2'), /;27\.5;1;4;1;;;B;4;X2;$/); A.equal(E.sheetCount(o), 4);
+  for (const df of [[['A', '']], [['', '']]]) { const p = O({ cnt: 3, loose: '3', df }); A.deepEqual(E.perDefect(p), [p]); A.equal(E.sheetCount(p), 4); }
+});
 test('分箱與瑕疵數量', () => {
   A.deepEqual(E.boxes(O({ cnt: 3, loose: '3' })), ['10', '10', '10', '3']);
   A.deepEqual(E.missing(O({ qty: '20', df: [['A', '10'], ['B', '9']] })), ['short']);

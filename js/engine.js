@@ -44,6 +44,9 @@
   const qrWord = c => /^[\x20-\x7e]*$/.test(bare(c)) ? bare(c) : 'T=' + b64(c);
 
   const defects = o => o.df.filter(d => d[0]);
+  // 一張只寫一種瑕疵：同一箱有好幾種，就拆成一種一張，各有數量和唯一碼
+  const perDefect = o => defects(o).length > 1 ? defects(o).map(d => ({ ...o, qty: d[1], df: [[d[0], '']] })) : [o];
+  const sheetCount = o => perDefect(o).reduce((n, x) => n + labelCount(x), 0);
   const labelCount = o => o.cnt + (o.loose ? 1 : 0);
   const boxes = o => [...Array(o.cnt).fill(String(o.qty)), ...(o.loose ? [String(o.loose)] : [])];
 
@@ -89,6 +92,6 @@
     return null;
   }
 
-  const api = { b64, nrm, eye, isInt, UNIT, MAX_DEFECTS, setFaces, parts, faceText, specText, tapeText, colorText, bare, clean, qrWord, defects, labelCount, boxes, qrText, defectGap, missing, makeQR };
+  const api = { b64, nrm, eye, isInt, UNIT, MAX_DEFECTS, setFaces, parts, faceText, specText, tapeText, colorText, bare, clean, qrWord, defects, perDefect, sheetCount, labelCount, boxes, qrText, defectGap, missing, makeQR };
   if (typeof module == 'object' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self != 'undefined' ? self : this);

@@ -84,21 +84,21 @@
   const nd = () => E.defects(s).length;
   // 有零頭又有瑕疵：零頭那箱按列印時另外問，這裡只看整箱
   const full = o => isInt(o.loose) && E.defects(o).length ? { ...o, loose: '' } : o;
-  const papers = o => E.labelCount(o) + (E.defects(o).length > 1 ? o.cnt : 0); // 幾張紙，多種瑕疵的每箱多一張
+  const papers = E.sheetCount;
   const opts = (o, qty, c, date) => ({ qty, code: c, date: date || today(), white: isWhite(o), inch: o.inch ?? P[o.met]?.inch, tune: draft || tune });
   function preview() {
     const ready = !E.missing(full(s)).length, split = isInt(s.loose) && !nd();
-    const a = Label.buildLabel(s, { ...opts(s, s.qty, code(cfg.next)), qr: ready });
-    tight = a.tight; $('#label').replaceChildren(a.el);
+    const ls = E.perDefect(full(s)).map((o, i) => Label.buildLabel(o, { ...opts(o, o.qty, code(cfg.next + i * s.cnt)), qr: ready })), a = ls[0];
+    tight = ls.some(l => l.tight); $('#label').replaceChildren(a.el);
     let second = null;
     if (split) {
       second = Label.buildLabel(s, { ...opts(s, s.loose, code(cfg.next + s.cnt)), qr: ready }).el;
       second.querySelector('[data-f=qty]').dataset.f = 'loose';
-    } else if (nd() > 1) second = Label.buildDefectLabel(s, opts(s, s.qty));
+    } else if (nd() > 1) second = ls[1].el; // 第三種以後不預覽，張數寫在標題
     $('#label2').replaceChildren(...(second ? [second] : []));
     $('#labs').className = second ? 'two' : '';
-    $('[data-t=l1]').textContent = split ? t('lf') + ' × ' + s.cnt : t('l1');
-    $('[data-t=l2]').textContent = split ? t('ll') + ' × 1' : t('l2');
+    $('[data-t=l1]').textContent = split ? t('lf') + ' × ' + s.cnt : nd() > 1 ? t('lof', 1, nd()) : t('l1');
+    $('[data-t=lof]').textContent = split ? t('ll') + ' × 1' : t('lof', 2, nd());
     mark(); return split;
   }
   const mark = () => $$('#side .c').forEach(c => c.classList.toggle('at', !!at && c.dataset.f == at));
@@ -112,16 +112,17 @@
   const qtyLine = o => o.qty + unit(o) + (o.cnt > 1 || o.loose ? ' × ' + o.cnt : '') + (o.loose ? ' ＋ ' + o.loose + unit(o) + ' × 1' : '');
   function live() {
     if (!cfg) return;
-    const split = preview(), so = $('#so'), sl = $('#sl'), dk = s.color == 'D000', n = E.labelCount(s);
+    const split = preview(), so = $('#so'), sl = $('#sl'), dk = s.color == 'D000', n = nd() > 1 ? papers(full(s)) + (s.loose ? 1 : 0) : E.labelCount(s);
     so.textContent = !s.color ? t('nos') : dk ? s.k || t('nok') : FULL[s.color] || s.color;
     so.className = !s.color || (dk && !s.k) ? 'no' : isWhite(s) ? 'w' : '';
     sl.textContent = +s.len > 0 ? s.len + ' ' + UNIT[s.un] : t('nos'); sl.className = +s.len > 0 ? '' : 'no';
     const m = missing(), b = $('#print');
     b.className = m.length ? 'no' : '';
-    b.innerHTML = m.length ? esc(t('need') + m.join('、')) : `${t('print')} ${n}${t('sheets')}${nd() > 1 ? t('plus') + s.cnt + t('sheets') : ''}${s.loose && nd() ? '…' : ''}<small>${code(cfg.next)}${n > 1 ? ' ～ ' + code(cfg.next + n - 1) : ''}　F9</small>`;
+    b.innerHTML = m.length ? esc(t('need') + m.join('、')) : `${t('print')} ${n}${t('sheets')}${s.loose && nd() ? '…' : ''}<small>${code(cfg.next)}${n > 1 ? ' ～ ' + code(cfg.next + n - 1) : ''}　F9</small>`;
     const sum = s.df.reduce((a, d) => a + (+d[1] || 0), 0), g = E.defectGap(s), dn = $('#dn');
     dn.textContent = s.df.some(d => d[0] && d[1]) ? t('sum') + sum + ' / ' + s.qty + unit(s) + (g ? '　' + t(g > 0 ? 'short' : 'more1') + Math.abs(g) + unit(s) : '　✓') : '';
     dn.className = 'n' + (g ? ' warn' : ' good');
+    $('#ds').textContent = nd() > 1 ? t('dsplit', nd()) : '';
     paintFrom();
     $$('[data-q2]').forEach(i => i.placeholder = nd() > 1 || s.df.some(d => d[1]) ? (g > 0 ? t('left') + g : t('qty')) : t('whole'));
     const big = isInt(s.qty) && isInt(s.loose) && +s.loose >= +s.qty, qs = $('#qs');
@@ -181,6 +182,8 @@
   }
   function load(o) {
     link = null; s = { ...blank(), ...structuredClone(o) }; delete s.inch;
+    // 以前可以一格選兩種，帶回來時拆成一種一行，數量重新填
+    s.df = s.df.flatMap(d => { const a = d[0].split('|'); return a.filter(listed).length > 1 ? a.map(c => [c, '']) : [d]; }).slice(0, E.MAX_DEFECTS);
     ROWS.forEach(i => s.df[i] ??= ['', '']);
     $('#lo').hidden = true; $('#part').value = spec(s.met); $('#k').value = s.k; $('#qty').value = s.qty; $('#cnt').value = s.cnt; $('#loose').value = s.loose; $('#remark').value = s.remark;
     $('#more').open = s.df.some(d => d[0]); $$('#defs input').forEach(i => i.value = ''); paint();
@@ -340,6 +343,7 @@
 
   /* ---------- 瑕疵 ---------- */
   $('#defs').innerHTML = ROWS.map(i => `<div id="dr${i}" data-c="def${i}"><div class="dg"><span class="dg" id="dc${i}" style="margin:0"></span><input id="d${i}" autocomplete="off" spellcheck="false"><input data-q2="${i}" inputmode="numeric" autocomplete="off"></div><div class="pop g d" id="dp${i}" hidden></div></div>`).join('');
+  const listed = c => DEF.some(d => d[0] == c);
   const codesOf = i => s.df[i][0] ? s.df[i][0].split('|') : [];
   function paintDefects() {
     const inList = c => DEF.some(d => d[0] == c && d[1] && d[2]), zh = c => /[\u3400-\u9fff]/.test(c), vi = c => /[a-z\u00c0-\u1ef9]/i.test(c.replace(/[A-Z][A-Z\d][A-Z]\d{2}/g, ''));
@@ -362,7 +366,7 @@
   }
   ROWS.forEach(i => {
     const I = $('#d' + i), Q = $(`[data-q2="${i}"]`);
-    popup(I, $('#dp' + i), defHits, r => { const a = codesOf(i); if (!a.includes(r.c) && a.length < 3) a.push(r.c); s.df[i][0] = a.join('|'); I.value = ''; $('#dp' + i).hidden = true; paint(); Q.focus(); }, true);
+    popup(I, $('#dp' + i), defHits, r => { let a = codesOf(i); if (listed(r.c) || a.some(listed)) a = [r.c]; else if (!a.includes(r.c) && a.length < 3) a.push(r.c); /* 清單裡的就是一種，換掉；清單沒有的可以再補中越文 */ s.df[i][0] = a.join('|'); I.value = ''; $('#dp' + i).hidden = true; paint(); Q.focus(); }, true);
     I.addEventListener('focus', () => setTimeout(() => $('#dp' + i).scrollIntoView({ block: 'nearest' }), 0));
     I.addEventListener('keydown', e => { if (e.key == 'Enter' && !I.value.trim() && s.df[i][0]) Q.focus(); });
     Q.onfocus = () => Q.select(); Q.oninput = () => { s.df[i][1] = Q.value.trim(); live(); };
@@ -373,6 +377,7 @@
   function sheet(o, qty, c, date) {
     const op = opts(o, qty, c, date), r = Label.buildLabel(o, { ...op, qr: true });
     if (r.tight) throw new Error(t('tight'));
+    // 舊紀錄（v20 以前）一張有好幾種瑕疵，補印要跟原來一樣
     return E.defects(o).length > 1 ? [r.el, Label.buildDefectLabel(o, op)] : [r.el];
   }
   function paintPaper() {
@@ -431,7 +436,7 @@
       if (!x.way) return t('lpick');
       if (x.way == 'same') return '';
       const o = o2(), g = Math.abs(E.defectGap(o)) + unit(o), m = E.missing(o).map(k => t(k) + (k == 'short' || k == 'more1' ? g : ''));
-      if (!m.length) try { sheet(o, o.qty, 'XXXX100000'); } catch (e) { m.push(e.message); }
+      if (!m.length) try { E.perDefect(o).forEach(z => sheet(z, z.qty, 'XXXX100000')); } catch (e) { m.push(e.message); }
       return m.length ? t('need') + m.join('、') : '';
     };
     const up = () => {
@@ -441,7 +446,7 @@
       ROWS.forEach(i => { q(`[data-lr="${i}"]`).hidden = i > last + 1; q(`[data-lq="${i}"]`).placeholder = many ? t('dq') : lq; });
       const no = lack(), js = no ? [] : jobs(), a = papers({ ...s, loose: '' }), b = js.reduce((n, o) => n + papers(o), 0) - a;
       $('#lsum').className = no ? 'n warn' : 'n good';
-      $('#lsum').textContent = no || `${t('lf')} ${s.qty}${unit(s)} × ${s.cnt}：${a}${t('sheets')}　｜　${t('ll')} ${lq}（${x.way == 'same' ? t('lsame') : `${t('cls')} ${x.cls}，${E.defects({ df: x.df }).map(r => nm(r[0])).join('、') || t('lnone')}`}）：${b}${t('sheets')}`;
+      $('#lsum').textContent = no || `${t('lf')} ${s.qty}${unit(s)} × ${s.cnt}：${a}${t('sheets')}　｜　${t('ll')} ${lq}（${x.way == 'same' ? t('lsame') : `${t('cls')} ${x.cls}，${E.defects({ df: x.df }).map(r => nm(r[0])).join('、') || t('lnone')}`}）：${b}${t('sheets')}${many && x.way == 'diff' ? '　' + t('dsplit', b) : ''}`;
       $('#go').disabled = !!no; $('#go').textContent = t('print') + (no ? '' : ` ${a + b}${t('sheets')}`);
     };
     d.querySelectorAll('[data-way]').forEach(b => b.onclick = () => { x.way = b.dataset.way; up(); });
@@ -464,7 +469,7 @@
       if (!jobs && s.loose && nd()) return askLoose(l => print(l)); // 那個視窗已經寫了張數，不用再問
       if (!jobs && papers(s) > MANY && !sure) return askMany(papers(s), () => print(null, true));
       const date = today(), time = stamp();
-      const done = await db.commitPrints((jobs || [structuredClone(s)]).map(o => ({ o: { ...o, inch: P[o.met]?.inch || '' }, src: link ? link.key : '', count: E.labelCount(o), spec: spec(o.met), date, time })));
+      const done = await db.commitPrints((jobs || [structuredClone(s)]).flatMap(E.perDefect).map(o => ({ o: { ...o, inch: P[o.met]?.inch || '' }, src: link ? link.key : '', count: E.labelCount(o), spec: spec(o.met), date, time })));
       cfg = await db.get('cfg');
       await sendToPrinter(done.flatMap(r => E.boxes(r.o).flatMap((q, i) => sheet(r.o, q, r.machine + (r.from + i), date))));
       load({ ...s, qty: '', cnt: 1, loose: '', df: blank().df }); toast(t('keep')); $('#qty').focus();
@@ -512,7 +517,7 @@
     else if (d.tz == 'undo') { draft = past.pop(); paintTuner(); live(); }
     else if (d.tz == 'reset') change(() => draft = {});
     else if (d.tz == 'cancel') closeTuner();
-    else if (d.tz == 'test') { if (missing().length) return toast(t('tneed')); await sendToPrinter([Label.buildLabel(s, { ...opts(s, s.qty, 'TEST'), qr: true }).el]); }
+    else if (d.tz == 'test') { if (missing().length) return toast(t('tneed')); const [o] = E.perDefect(full(s)); await sendToPrinter([Label.buildLabel(o, { ...opts(o, o.qty, 'TEST'), qr: true }).el]); }
     else if (d.tz == 'save') { const old = tune; tune = draft; await db.set('tune', tune); await db.enqueue({ type: 'tune', time: stamp(), note: JSON.stringify(old) + ' → ' + JSON.stringify(tune) }); closeTuner(); toast(t('tsaved')); await refresh(); sync(); }
   }
 
