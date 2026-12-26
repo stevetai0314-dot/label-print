@@ -62,6 +62,8 @@ function doGet(e) {
     return {
       ok: true,
       last: m ? Number(m[1]) || 0 : 0,
+      // 用過的機台：[機台, 最後號碼, 最後連線, 部門, 1＝問的這台／2＝別台／0＝沒有電腦]。裝置碼不給出去
+      machines: rows_(ss, '機台').map(function (r) { return [r[0], Number(r[1]) || 0, r[3], r[4], !r[2] ? 0 : r[2] === String((e && e.parameter && e.parameter.d) || '') ? 1 : 2]; }),
       lists: {
         parts: rows_(ss, '料號').filter(on(2)).map(function (r) { return [r[0], r[1]]; }),
         combos: rows_(ss, '印過組合'),

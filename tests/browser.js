@@ -9,7 +9,7 @@ exports.start = async (seed, intake) => {
     if (ctl.down) return q.socket.destroy();
     let b = ''; q.on('data', c => b += c).on('end', async () => {
       if (ctl.slow) await new Promise(k => setTimeout(k, ctl.slow));
-      const out = q.method === 'POST' ? (ctl.posts++, gas.post(b)) : /[?&]p=1/.test(q.url) ? gas.pend() : gas.get(new URL(q.url, 'http://x').searchParams.get('m'));
+      const out = q.method === 'POST' ? (ctl.posts++, gas.post(b)) : /[?&]p=1/.test(q.url) ? gas.pend() : gas.get(...['m', 'd'].map(k => new URL(q.url, 'http://x').searchParams.get(k)));
       if (ctl.loseReply && q.method === 'POST') return q.socket.destroy(); // 寫進去了，但回覆斷掉
       r.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }); r.end(JSON.stringify(out));
     });

@@ -39,7 +39,7 @@ module.exports = function fakeGas(seed = {}, intake = null) {
   for (const [n, rows] of Object.entries(seed)) { tabs[n].max = Math.max(1000, rows.length + 10); if (rows.length) tabs[n].getRange(2, 1, rows.length, rows[0].length).setValues(rows); }
   return {
     tabs, intake: inSheet.d, wrote: () => wrote, setup: g.setup, pend: () => JSON.parse(g.doGet({ parameter: { p: '1' } }).s), rows: n => (tabs[n]?.d || []).slice(1),
-    get: m => JSON.parse(g.doGet({ parameter: { m } }).s),
+    get: (m, d) => JSON.parse(g.doGet({ parameter: { m, d } }).s),
     post: b => JSON.parse(g.doPost({ postData: { contents: typeof b === 'string' ? b : JSON.stringify(b) } }).s)
   };
 };

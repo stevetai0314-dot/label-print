@@ -32,9 +32,17 @@ test('斷網與號碼', { timeout: 120000 }, async t => {
     await t.test('資料清掉：號碼要比 Sheet 大；另一台同機台號會警告', async () => {
       const last = T.gas.get('CZ').last, ctx = await T.br.createBrowserContext(), c = await T.open(ctx);
       A.equal(last, log().reduce((m, r) => Math.max(m, +r[18].slice(2)), 0));
-      await c.$eval('#ca', (e, v) => e.value = v, T.apiUrl); await c.type('#cm', 'CZ'); await c.type('#cn2', '1'); await click(c, '#cs'); await c.waitForFunction(() => document.querySelector('#ce').textContent); A.match(await txt(c, '#ce'), new RegExp(last)); A.equal(await c.$eval('#dlg', d => d.open), true);
-      await val(c, '#cn2', String(last + 1000)); await click(c, '#cs'); await c.waitForFunction(() => !document.querySelector('#dlg').open); await wait(500);
+      await c.$eval('#ca', (e, v) => e.value = v, T.apiUrl); await c.type('#cm', 'CZ'); await click(c, '#cs'); await c.waitForSelector('[data-own=take]'); A.match(await txt(c, '#cw'), /CZ 已經有別台電腦在用/); A.match(await txt(c, '#cl'), new RegExp('CZ.*' + last)); A.equal(await c.$eval('#dlg', d => d.open), true);
+      const say = async re => { await click(c, '#cs'); await c.waitForFunction(() => document.querySelector('#ce').textContent); A.match(await txt(c, '#ce'), re); A.equal(await c.$eval('#dlg', d => d.open), true); };
+      await say(/先選/); await click(c, '[data-own=take]'); await say(/先填最後一張/); await val(c, '#ct', 'CZ' + (last - 1)); await say(new RegExp('CZ' + last));
+      await c.screenshot({ path: __dirname + '/out/owner.png' }); await val(c, '#ct', 'cz' + (last + 1000)); await click(c, '#cs'); await c.waitForFunction(() => !document.querySelector('#dlg').open); await wait(500); A.equal(await txt(c, '#nx'), 'CZ' + (last + 1001));
       await p.bringToFront(); await fill(p); await go(p); await p.waitForSelector('.bar'); A.match(await txt(p, '.bar'), /同一個機台號/); await ctx.close();
+    });
+    await t.test('打了別台的機台號，選新的電腦：自動給新代號，不動原本那台', async () => {
+      const was = T.gas.rows('機台').find(r => r[0] == 'CZ').slice(0, 3), ctx = await T.br.createBrowserContext(), c = await T.open(ctx);
+      await c.$eval('#ca', (e, v) => e.value = v, T.apiUrl); await c.type('#cm', 'cz'); await click(c, '#cg'); await c.waitForSelector('[data-own=new]'); await click(c, '[data-own=new]'); await c.waitForFunction(() => document.querySelector('#cn2').value == '1');
+      A.equal(await c.$eval('#cm', e => e.value), 'NA'); A.equal(await txt(c, '#cw'), ''); await click(c, '#cs'); await c.waitForFunction(() => !document.querySelector('#dlg').open); A.equal(await txt(c, '#nx'), 'NA1');
+      await click(c, '#cfgb'); await c.waitForSelector('.ml .on'); A.match(await txt(c, '.ml .on'), /NA這台/); await c.screenshot({ path: __dirname + '/out/machines.png' }); A.deepEqual(T.gas.rows('機台').find(r => r[0] == 'CZ').slice(0, 3), was); await ctx.close();
     });
     await t.test('備份：匯出後在新電腦匯入', async () => {
       const b = await p.evaluate(async () => JSON.stringify(await (await openStore()).exportAll())), ctx = await T.br.createBrowserContext(), c = await T.open(ctx);

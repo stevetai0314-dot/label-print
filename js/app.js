@@ -526,7 +526,7 @@
     const c = new AbortController(), tm = setTimeout(() => c.abort(), 45000);
     try { const r = await (await fetch(url, { ...opt, signal: c.signal })).json(); if (!r.ok) throw new Error(r.error || 'error'); syncAt = Date.now(); await db.set('syncAt', syncAt); return r; } finally { clearTimeout(tm); }
   }
-  const fetchLists = (u, m) => api(`${u}?m=${encodeURIComponent(m)}&t=${Date.now()}`);
+  const fetchLists = async (u, m) => api(`${u}?m=${encodeURIComponent(m)}&d=${encodeURIComponent(cfg?.device || await db.get('device') || '')}&t=${Date.now()}`);
   // 還沒上傳的新色號要留著，不能被雲端清單蓋掉
   async function saveLists(l) {
     const add = (await db.pending()).filter(q => q.type == 'color' && !l.colors.some(c => nrm(c[0]) == nrm(q.k))).map(q => [q.k, '特殊色', 0]);
@@ -579,16 +579,30 @@
   function setupDialog() {
     const c = cfg || {}, h = hash(), u = h.get('api') || new URLSearchParams(location.search).get('api') || c.api || '';
     let got = null, given = '' /* 自動分配到的機台號，沒人用過，可以從 1 開始 */, dept = ['slit', 'wh'].includes(h.get('dept')) ? h.get('dept') : c.dept || 'slit';
-    const d = dlg(`<h2>${t('cfgt')}</h2><label>${t('api')}<input id="ca" value="${esc(u)}"></label><label>${t('mcode')}<input id="cm" maxlength="4" value="${esc(c.machine)}"></label><button id="cg" style="margin-top:8px">${t('get')}</button><div class="n" id="ci"></div><label>${t('nextn')}<input id="cn2" inputmode="numeric" value="${cfg ? cfg.next : ''}"></label><div class="n warn" id="ce"></div>${cfg?.api ? `<label>${t('links')}</label><div class="n" style="margin:0 0 4px">${t('linkn')}</div><div class="pair">${['slit', 'wh'].map(k => `<button data-link="${k}">${t(k)}</button>`).join('')}</div><input id="lk" readonly hidden>` : ''}${cfg ? `<button id="pb" style="margin-top:10px">${t('papert')}</button> <button id="cx" style="margin-top:10px">${t('exp')}</button>` : `<label>${t('imp')}<input type="file" id="cf" accept=".json"></label>`}<div class="end">${cfg ? `<button data-x>${t('cancel')}</button>` : ''}<button class="pri" id="cs">${t('start')}</button></div>`);
+    const d = dlg(`<h2>${t('cfgt')}</h2><label>${t('api')}<input id="ca" value="${esc(u)}"></label><label>${t('mcode')}<input id="cm" maxlength="4" value="${esc(c.machine)}"></label><button id="cg" style="margin-top:8px">${t('get')}</button><div class="n" id="ci"></div><div id="cw"></div><label>${t('nextn')}<input id="cn2" inputmode="numeric" value="${cfg ? cfg.next : ''}"></label><div class="n warn" id="ce"></div>${cfg?.api ? `<label>${t('links')}</label><div class="n" style="margin:0 0 4px">${t('linkn')}</div><div class="pair">${['slit', 'wh'].map(k => `<button data-link="${k}">${t(k)}</button>`).join('')}</div><input id="lk" readonly hidden>` : ''}${cfg ? `<button id="pb" style="margin-top:10px">${t('papert')}</button> <button id="cx" style="margin-top:10px">${t('exp')}</button>` : `<label>${t('imp')}<input type="file" id="cf" accept=".json"></label>`}<div id="cl"></div><div class="end">${cfg ? `<button data-x>${t('cancel')}</button>` : ''}<button class="pri" id="cs">${t('start')}</button></div>`);
     if (!cfg) d.oncancel = e => e.preventDefault();
     const err = m => { $('#ce').textContent = m; }, M = () => $('#cm').value.trim().toUpperCase();
     // 桌面圖示開的視窗沒有網址列，設定連結可以直接貼在這一格
     const unlink = () => { const m = $('#ca').value.match(/[#?&]api=([^&\s]+)(?:&dept=(slit|wh))?/); if (m) { $('#ca').value = decodeURIComponent(m[1]); if (m[2]) dept = m[2]; } };
+    // 用過的機台號。舊版 Google 端程式沒有給，就跟以前一樣不列、不擋
+    let take = ''; // 按了「由這台接手」的機台號
+    const dept1 = x => ({ 整理課: t('slit'), 倉庫: t('wh') }[x] || x), at1 = x => x.slice(0, 10) == stamp().slice(0, 10) ? t('tod') + ' ' + x.slice(11, 16) : x.slice(5, 16);
+    const list = l => { if (d.contains($('#cl')) && l?.length) $('#cl').innerHTML = `<label>${t('mlist')}</label><table class="ml"><tr>${t('mh').split('|').map(x => `<th>${x}</th>`).join('')}</tr>${l.map(m => `<tr class="${m[4] == 1 ? 'on' : ''}"><td>${esc(m[0])}${m[4] == 1 ? `<small>${t('mine')}</small>` : ''}</td><td>${esc(dept1(m[3]))}</td><td>${esc(m[1])}</td><td>${esc(at1(m[2]))}</td></tr>`).join('')}</table>`; };
+    const other = () => !got?.offline && got?.m == M() && got.machines?.find(m => m[0].toUpperCase() == M() && m[4] == 2);
+    const askOwner = () => {
+      const o = other(), w = $('#cw'); $('#cn2').parentElement.hidden = !!o;
+      if (!o) return w.replaceChildren();
+      w.innerHTML = `<div class="hint"><b>${esc(t('mused', o[0], [dept1(o[3]), o[0] + o[1], at1(o[2])].filter(Boolean).join('，')))}</b><div class="pair"><button data-own="new">${t('mnew')}<small>${t('mnewn')}</small></button><button data-own="take" class="${take == M() ? 'on' : ''}">${t('mtake')}<small>${t('mtaken')}</small></button></div>${take == M() ? `<label>${esc(t('mlast', o[0]))}<input id="ct" autocomplete="off" placeholder="${esc(o[0] + (o[1] || 1))}"></label><div class="n">${t('mlastn')}</div>` : ''}</div>`;
+      w.querySelector('[data-own=new]').onclick = () => { take = ''; $('#cm').value = ''; read(); };
+      w.querySelector('[data-own=take]').onclick = () => { take = M(); err(''); askOwner(); $('#ct').focus(); };
+    };
+    $('#cm').addEventListener('input', () => { take = ''; err(''); askOwner(); });
+    if (cfg?.api) fetchLists(cfg.api, cfg.machine).then(r => list(r.machines), () => {}); // 連不上就不列
     const read = async () => {
       unlink(); err(''); if (M() && !/^[A-Z]{1,4}$/.test(M())) return err(t('badm'));
       const a = $('#ca').value.trim(); if (!a) return err(t('badapi')); $('#cg').disabled = true;
       try {
-        if (!M()) { $('#cm').value = given = await register(a, dept); $('#cn2').value = ''; } const r = await fetchLists(a, M()); if (!r.lists.parts.length) throw 0; got = { a, m: M(), ...r }; $('#ci').textContent = t('got', r.lists.parts.length, r.lists.colors.filter(x => x[1] != '一般色').length, r.last ? M() + r.last : t('nolast')); if (given == M() && !$('#cn2').value) $('#cn2').value = Math.max(r.last, cfg?.machine == M() ? cfg.next - 1 : 0) + 1; return true; }
+        if (!M()) { $('#cm').value = given = await register(a, dept); $('#cn2').value = ''; } const r = await fetchLists(a, M()); if (!r.lists.parts.length) throw 0; got = { a, m: M(), ...r }; list(r.machines); askOwner(); $('#ci').textContent = t('got', r.lists.parts.length, r.lists.colors.filter(x => x[1] != '一般色').length, r.last ? M() + r.last : t('nolast')); if (given == M() && !$('#cn2').value) $('#cn2').value = Math.max(r.last, cfg?.machine == M() ? cfg.next - 1 : 0) + 1; return true; }
       catch (e) { got = null; err(t(e.message == 'old' ? 'pold' : 'badapi')); } finally { $('#cg').disabled = false; }
     };
     d.querySelectorAll('[data-link]').forEach(b => b.onclick = async () => {
@@ -603,6 +617,14 @@
     if ($('#cx')) $('#cx').onclick = async () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(await db.exportAll())], { type: 'application/json' })); a.download = `label-print-${cfg.machine}-${today().replace(/\//g, '')}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
     $('#cs').onclick = async () => {
       if (!got || got.m != M() || (!got.offline && got.a != $('#ca').value.trim())) { if (!(got?.offline && got.m == M()) && !await read()) return; }
+      const o = other();
+      if (o) {
+        if (take != M()) return err(t('mpick'));
+        const v = $('#ct').value.trim().toUpperCase().replace(/\s/g, ''), z = v.startsWith(M()) ? v.slice(M().length) : v;
+        if (!isInt(z)) return err(t('mlb', M() + (o[1] || 1)));
+        if (+z < o[1]) return err(t('mlow', M() + o[1]));
+        $('#cn2').value = +z + 1;
+      }
       const n = $('#cn2').value.trim(), low = Math.max(got.last || 0, cfg && cfg.machine == M() ? cfg.next - 1 : 0);
       if (!isInt(n) || +n <= low) return err(t('badn', low));
       if ((M() + n).length > 10) return err(t('long'));
