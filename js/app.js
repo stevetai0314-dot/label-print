@@ -82,9 +82,12 @@
 
   /* ---------- 標籤預覽 ---------- */
   const nd = () => E.defects(s).length;
+  // 有零頭又有瑕疵：零頭那箱按列印時另外問，這裡只看整箱
+  const full = o => isInt(o.loose) && E.defects(o).length ? { ...o, loose: '' } : o;
+  const papers = o => E.labelCount(o) + (E.defects(o).length > 1 ? o.cnt : 0); // 幾張紙，多種瑕疵的每箱多一張
   const opts = (o, qty, c, date) => ({ qty, code: c, date: date || today(), white: isWhite(o), inch: o.inch ?? P[o.met]?.inch, tune: draft || tune });
   function preview() {
-    const ready = !E.missing(s).length, split = isInt(s.loose) && nd() < 2;
+    const ready = !E.missing(full(s)).length, split = isInt(s.loose) && !nd();
     const a = Label.buildLabel(s, { ...opts(s, s.qty, code(cfg.next)), qr: ready });
     tight = a.tight; $('#label').replaceChildren(a.el);
     let second = null;
@@ -102,7 +105,7 @@
 
   /* ---------- 表單 ---------- */
   function missing() {
-    const g = Math.abs(E.defectGap(s)) + unit(s), m = E.missing(s).map(k => t(k) + (k == 'short' || k == 'more1' ? g : ''));
+    const g = Math.abs(E.defectGap(s)) + unit(s), m = E.missing(full(s)).map(k => t(k) + (k == 'short' || k == 'more1' ? g : ''));
     if (!m.length && tight) m.push(t('tight'));
     return m;
   }
@@ -115,13 +118,13 @@
     sl.textContent = +s.len > 0 ? s.len + ' ' + UNIT[s.un] : t('nos'); sl.className = +s.len > 0 ? '' : 'no';
     const m = missing(), b = $('#print');
     b.className = m.length ? 'no' : '';
-    b.innerHTML = m.length ? esc(t('need') + m.join('、')) : `${t('print')} ${n}${t('sheets')}${nd() > 1 ? t('plus') + s.cnt + t('sheets') : ''}<small>${code(cfg.next)}${n > 1 ? ' ～ ' + code(cfg.next + n - 1) : ''}　F9</small>`;
+    b.innerHTML = m.length ? esc(t('need') + m.join('、')) : `${t('print')} ${n}${t('sheets')}${nd() > 1 ? t('plus') + s.cnt + t('sheets') : ''}${s.loose && nd() ? '…' : ''}<small>${code(cfg.next)}${n > 1 ? ' ～ ' + code(cfg.next + n - 1) : ''}　F9</small>`;
     const sum = s.df.reduce((a, d) => a + (+d[1] || 0), 0), g = E.defectGap(s), dn = $('#dn');
     dn.textContent = s.df.some(d => d[0] && d[1]) ? t('sum') + sum + ' / ' + s.qty + unit(s) + (g ? '　' + t(g > 0 ? 'short' : 'more1') + Math.abs(g) + unit(s) : '　✓') : '';
     dn.className = 'n' + (g ? ' warn' : ' good');
     paintFrom();
     $$('[data-q2]').forEach(i => i.placeholder = nd() > 1 || s.df.some(d => d[1]) ? (g > 0 ? t('left') + g : t('qty')) : t('whole'));
-    const big = isInt(s.qty) && split && +s.loose >= +s.qty, qs = $('#qs');
+    const big = isInt(s.qty) && isInt(s.loose) && +s.loose >= +s.qty, qs = $('#qs');
     qs.className = 'n' + (big ? ' warn' : '');
     qs.textContent = big ? t('big') : isInt(s.qty) && n > 1 ? `${qtyLine(s)}　＝　${n}${t('sheets')}，${t('tot')}${s.qty * s.cnt + (+s.loose || 0)}${unit(s)}` : t('each');
   }
@@ -350,15 +353,16 @@
       $('#d' + i).hidden = a.length > 2; $('#d' + i).placeholder = t('dph'); q.value = s.df[i][1]; q.setAttribute('aria-label', t('dq'));
     });
   }
+  function defHits(v) {
+    const h = d => ({ c: d[0], h: `<b>${esc(d[0])}</b><span>${esc(d[1 + lang])}</span>` }), z = v.trim(); if (!z) return DEF.map(h);
+    const q = nrm(plain(v)), w = E.clean(v), same = d => nrm(d[0]) == q;
+    const l = DQ.filter(([d, p]) => (q && p.includes(q)) || d[1].includes(z)).sort((a, b) => same(b[0]) - same(a[0]) || b[1].startsWith(q) - a[1].startsWith(q)).map(x => h(x[0]));
+    if (w && !DEF.some(same)) l.push({ c: w, h: blue(t('free') + esc(w)) });
+    return l;
+  }
   ROWS.forEach(i => {
-    const I = $('#d' + i), Q = $(`[data-q2="${i}"]`), h = d => ({ c: d[0], h: `<b>${esc(d[0])}</b><span>${esc(d[1 + lang])}</span>` });
-    popup(I, $('#dp' + i), v => {
-      const z = v.trim(); if (!z) return DEF.map(h);
-      const q = nrm(plain(v)), w = E.clean(v), same = d => nrm(d[0]) == q;
-      const l = DQ.filter(([d, p]) => (q && p.includes(q)) || d[1].includes(z)).sort((a, b) => same(b[0]) - same(a[0]) || b[1].startsWith(q) - a[1].startsWith(q)).map(x => h(x[0]));
-      if (w && !DEF.some(same)) l.push({ c: w, h: blue(t('free') + esc(w)) });
-      return l;
-    }, r => { const a = codesOf(i); if (!a.includes(r.c) && a.length < 3) a.push(r.c); s.df[i][0] = a.join('|'); I.value = ''; $('#dp' + i).hidden = true; paint(); Q.focus(); }, true);
+    const I = $('#d' + i), Q = $(`[data-q2="${i}"]`);
+    popup(I, $('#dp' + i), defHits, r => { const a = codesOf(i); if (!a.includes(r.c) && a.length < 3) a.push(r.c); s.df[i][0] = a.join('|'); I.value = ''; $('#dp' + i).hidden = true; paint(); Q.focus(); }, true);
     I.addEventListener('focus', () => setTimeout(() => $('#dp' + i).scrollIntoView({ block: 'nearest' }), 0));
     I.addEventListener('keydown', e => { if (e.key == 'Enter' && !I.value.trim() && s.df[i][0]) Q.focus(); });
     Q.onfocus = () => Q.select(); Q.oninput = () => { s.df[i][1] = Q.value.trim(); live(); };
@@ -415,16 +419,54 @@
     { const q = firstGap(); if (/^#d\d|q2/.test(q)) $('#more').open = true; $(q).focus(); $(q).select?.(); toast(t('need') + m.join('、')); }
     return false;
   }
-  async function print(sure) {
+  // 整箱有瑕疵又有零頭：先問清楚零頭那箱，再一次印完，不留下一次動作
+  function askLoose(go) {
+    const lq = s.loose + unit(s), one = nd() == 1, x = { way: one ? '' : 'diff', cls: '', df: blank().df }, nm = c => c + ' ' + (DEF.find(d => d[0] == c)?.[1 + lang] || '');
+    const d = dlg(`<div id="ask"><h2>${t('lt', lq)}</h2><div class="pair">${one ? `<button data-way="same">${t('lsame')}<small>${t('cls')} ${s.cls}　${esc(E.defects(s)[0][0].split('|').map(nm).join('、'))}</small></button>` : ''}<button data-way="diff">${t('ldiff')}<small>${t('ldiffn')}</small></button></div>
+      <div id="lx"><label>${t('cls')}</label><div class="ch" style="margin:4px 0">${['1', '2', '3', '7', '9', '0'].map(c => `<button data-lc="${c}">${c}</button>`).join('')}</div><label>${t('def')}</label><div class="n">${t('ldn')}</div>${ROWS.map(i => `<div data-lr="${i}"><div class="inl"><input data-ld="${i}" autocomplete="off" spellcheck="false" placeholder="${t('dph')}" aria-label="${t('def')}"><input data-lq="${i}" inputmode="numeric" autocomplete="off" aria-label="${t('dq')}"></div><div class="pop d" data-lp="${i}" hidden></div></div>`).join('')}</div>
+      <div class="n" id="lsum"></div></div><div class="end"><button data-x>${t('cancel')}</button><button class="pri" id="go"></button></div>`);
+    const q = z => d.querySelector(z), o2 = () => ({ ...structuredClone(s), cls: x.cls, df: structuredClone(x.df), qty: s.loose, cnt: 1, loose: '' });
+    const jobs = () => x.way == 'same' ? [{ ...structuredClone(s), df: s.df.map(r => [r[0], '']) }] : [{ ...structuredClone(s), loose: '' }, o2()];
+    const lack = () => {
+      if (!x.way) return t('lpick');
+      if (x.way == 'same') return '';
+      const o = o2(), g = Math.abs(E.defectGap(o)) + unit(o), m = E.missing(o).map(k => t(k) + (k == 'short' || k == 'more1' ? g : ''));
+      if (!m.length) try { sheet(o, o.qty, 'XXXX100000'); } catch (e) { m.push(e.message); }
+      return m.length ? t('need') + m.join('、') : '';
+    };
+    const up = () => {
+      d.querySelectorAll('[data-way]').forEach(b => b.classList.toggle('on', b.dataset.way == x.way)); q('#lx').hidden = x.way != 'diff';
+      d.querySelectorAll('[data-lc]').forEach(b => b.classList.toggle('on', b.dataset.lc == x.cls));
+      const last = x.df.findLastIndex(r => r[0] || r[1]), many = E.defects({ df: x.df }).length > 1;
+      ROWS.forEach(i => { q(`[data-lr="${i}"]`).hidden = i > last + 1; q(`[data-lq="${i}"]`).placeholder = many ? t('dq') : lq; });
+      const no = lack(), js = no ? [] : jobs(), a = papers({ ...s, loose: '' }), b = js.reduce((n, o) => n + papers(o), 0) - a;
+      $('#lsum').className = no ? 'n warn' : 'n good';
+      $('#lsum').textContent = no || `${t('lf')} ${s.qty}${unit(s)} × ${s.cnt}：${a}${t('sheets')}　｜　${t('ll')} ${lq}（${x.way == 'same' ? t('lsame') : `${t('cls')} ${x.cls}，${E.defects({ df: x.df }).map(r => nm(r[0])).join('、') || t('lnone')}`}）：${b}${t('sheets')}`;
+      $('#go').disabled = !!no; $('#go').textContent = t('print') + (no ? '' : ` ${a + b}${t('sheets')}`);
+    };
+    d.querySelectorAll('[data-way]').forEach(b => b.onclick = () => { x.way = b.dataset.way; up(); });
+    d.querySelectorAll('[data-lc]').forEach(b => b.onclick = () => { x.cls = b.dataset.lc; up(); });
+    ROWS.forEach(i => {
+      const I = q(`[data-ld="${i}"]`), Q = q(`[data-lq="${i}"]`), pop = q(`[data-lp="${i}"]`);
+      popup(I, pop, defHits, r => { x.df[i][0] = r.c; I.value = nm(r.c).trim(); pop.hidden = true; up(); Q.focus(); }, true);
+      I.addEventListener('input', () => { x.df[i][0] = ''; up(); }); // 改字就要重新選，畫面上寫的和印出來的才會一樣
+      I.addEventListener('blur', () => { if (!x.df[i][0]) I.value = ''; });
+      Q.oninput = () => { x.df[i][1] = Q.value.trim(); up(); };
+    });
+    $('#go').onclick = () => { if (lack()) return; const l = jobs(); d.close(); go(l); };
+    up();
+  }
+  async function print(jobs, sure) {
     if (!cfg || printing || $('#dlg').open || !filled()) return;
     printing = true;
     try {
       if (!await gate()) return;
-      const all = E.labelCount(s) + (nd() > 1 ? s.cnt : 0); if (all > MANY && sure !== true) return askMany(all, () => print(true));
-      const o = { ...structuredClone(s), inch: P[s.met]?.inch || '' }, qs = E.boxes(o), date = today();
-      const r = await db.commitPrint({ o, src: link ? link.key : '', count: qs.length, spec: spec(o.met), date, time: stamp() });
+      if (!jobs && s.loose && nd()) return askLoose(l => print(l)); // 那個視窗已經寫了張數，不用再問
+      if (!jobs && papers(s) > MANY && !sure) return askMany(papers(s), () => print(null, true));
+      const date = today(), time = stamp();
+      const done = await db.commitPrints((jobs || [structuredClone(s)]).map(o => ({ o: { ...o, inch: P[o.met]?.inch || '' }, src: link ? link.key : '', count: E.labelCount(o), spec: spec(o.met), date, time })));
       cfg = await db.get('cfg');
-      await sendToPrinter(qs.flatMap((q, i) => sheet(o, q, code(r.from + i), date)));
+      await sendToPrinter(done.flatMap(r => E.boxes(r.o).flatMap((q, i) => sheet(r.o, q, r.machine + (r.from + i), date))));
       load({ ...s, qty: '', cnt: 1, loose: '', df: blank().df }); toast(t('keep')); $('#qty').focus();
     } catch (e) { toast(why(e)); }
     finally { printing = false; }

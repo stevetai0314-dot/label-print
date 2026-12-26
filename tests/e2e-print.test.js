@@ -34,6 +34,24 @@ test('列印畫面', { timeout: 120000 }, async t => {
       await val(p, '[data-q2="1"]', '10'); await go(p);
       const s = await readSheets(p); A.equal(s.length, 2); A.match(s[0].qr[0], /;AAA01;10;Dai bi rach;10;CZ\d+;$/); A.equal(s[1].qr.length, 0); A.match(s[1].text, /DEFECT/); A.match(s[1].text, /Đai bị\s+rách/); A.deepEqual(s[1].over, []);
     });
+    const loose = async (defs, l = '2') => { await part(p, '25 ATN'); await click(p, '[data-color=A170]'); await click(p, '[data-cls="3"]'); await val(p, '#qty', '10'); await val(p, '#cnt', '1'); await val(p, '#loose', l); await p.evaluate(() => document.querySelector('#more').open = true); for (const [i, [c, q]] of defs.entries()) { await p.click('#d' + i); await p.type('#d' + i, c); await p.keyboard.press('Enter'); await val(p, `[data-q2="${i}"]`, q); } await click(p, '#print'); await p.waitForSelector('#dlg[open] #ask'); };
+    const goAsk = async () => { const n = await p.evaluate(() => window.prints); await click(p, '#go'); await p.waitForFunction(n => window.prints > n, {}, n); await p.waitForFunction(() => document.querySelector('#qty').value == ''); return (await readSheets(p)).map(x => x.qr[0]?.replace(/CZ\d+;$/, '') ?? 'DEFECT'); };
+    const H = 'C0250AANNN1;A170;';
+    await t.test('零頭＋瑕疵：一樣，填 10 或不填都印兩張；取消不扣號碼', async () => {
+      const nx = await txt(p, '#nx'), n = await p.evaluate(() => window.prints);
+      for (const q of ['10', '']) { await loose([['AAA01', q]]); A.equal(await p.$eval('#go', e => e.disabled), true); if (q) { await click(p, '#dlg [data-x]'); A.equal(await txt(p, '#nx'), nx); A.equal(await p.evaluate(() => window.prints), n); await click(p, '#print'); await p.waitForSelector('#dlg[open] #ask'); }
+        await click(p, '[data-way=same]'); A.match(await txt(p, '#go'), /2 張/); A.deepEqual(await goAsk(), [H + '3;27.5;1;10;1;;;AAA01;10;', H + '3;27.5;1;2;1;;;AAA01;2;']); }
+    });
+    await t.test('整箱兩種瑕疵、零頭一種：一次印 3 張', async () => {
+      await loose([['AAA01', '6'], ['Đai bị rách', '4']]); A.equal(await p.$('[data-way=same]'), null); A.equal(await p.$eval('#go', e => e.disabled), true);
+      await click(p, '[data-lc="3"]'); await p.click('[data-ld="0"]'); await p.type('[data-ld="0"]', 'AAA01'); await p.keyboard.press('Enter'); A.match(await txt(p, '#go'), /3 張/); await p.screenshot({ path: __dirname + '/out/loose.png' });
+      const nx = +(await txt(p, '#nx')).slice(2); A.deepEqual(await goAsk(), [H + '3;27.5;1;10;1;;;AAA01;6;Dai bi rach;4;', 'DEFECT', H + '3;27.5;1;2;1;;;AAA01;2;']); await p.waitForFunction(n => document.querySelector('#nx').textContent == 'CZ' + n, {}, nx + 2);
+    });
+    await t.test('零頭沒有瑕疵、別的品質；零頭好幾種瑕疵要寫滿', async () => {
+      await loose([['AAA01', '']]); await click(p, '[data-way=diff]'); A.equal(await p.$eval('#go', e => e.disabled), true); await click(p, '[data-lc="1"]'); A.match(await txt(p, '#lsum'), /沒有瑕疵/); A.deepEqual(await goAsk(), [H + '3;27.5;1;10;1;;;AAA01;10;', H + '1;27.5;1;2;1;;;']);
+      await loose([['AAA01', '']]); await click(p, '[data-way=diff]'); await click(p, '[data-lc="3"]'); for (const [i, c] of [[0, 'AAA01'], [1, 'Đai bị rách']]) { await p.click(`[data-ld="${i}"]`); await p.type(`[data-ld="${i}"]`, c); await p.keyboard.press('Enter'); await val(p, `[data-lq="${i}"]`, i ? '' : '1'); } A.equal(await p.$eval('#go', e => e.disabled), true);
+      await val(p, '[data-lq="1"]', '1'); A.match(await txt(p, '#go'), /3 張/); A.deepEqual(await goAsk(), [H + '3;27.5;1;10;1;;;AAA01;10;', H + '3;27.5;1;2;1;;;AAA01;1;Dai bi rach;1;', 'DEFECT']); await click(p, '[data-cls="1"]');
+    });
     await t.test('Enter 不會直接印；F9 會印；連按只印一次', async () => {
       await part(p, '25 ATN'); await click(p, '[data-color=A170]'); await val(p, '#qty', '5'); await p.focus('#qty'); const n = await p.evaluate(() => window.prints);
       for (let i = 0; i < 3; i++) await p.keyboard.press('Enter');

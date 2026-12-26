@@ -20,22 +20,27 @@
     const get = k => req(db.transaction('kv').objectStore('kv').get(k));
     async function set(k, v) { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); await done(tx); }
 
-    // 扣號碼、存紀錄、排入待上傳：一起成功或一起失敗
-    async function commitPrint(rec) {
+    // 扣號碼、存紀錄、排入待上傳：一起成功或一起失敗。整箱和零頭狀況不同時是兩筆，也不能只成一筆
+    async function commitPrints(recs) {
       const tx = db.transaction(['kv', 'queue', 'rec'], 'readwrite', { durability: 'strict' }), fin = done(tx);
       fin.catch(() => {});
       const stop = m => { tx.abort(); throw new Error(m); };
       const kv = tx.objectStore('kv'), cfg = await req(kv.get('cfg'));
       if (!cfg || !cfg.machine || !(cfg.next > 0)) stop('no-setup');
-      const next = cfg.next + rec.count;
-      if ((cfg.machine + (next - 1)).length > 10) stop('code-too-long');
-      const r = { ...rec, type: 'print', machine: cfg.machine, dept: cfg.dept, from: cfg.next, id: 'P-' + cfg.machine + cfg.next, device: cfg.device, at: now() };
-      tx.objectStore('queue').put(r);
-      const rs = tx.objectStore('rec'), seq = await req(rs.add(r));
+      let next = cfg.next, seq = 0;
+      if ((cfg.machine + (next + recs.reduce((n, r) => n + r.count, 0) - 1)).length > 10) stop('code-too-long');
+      const rs = tx.objectStore('rec'), out = [];
+      for (const rec of recs) {
+        const r = { ...rec, type: 'print', machine: cfg.machine, dept: cfg.dept, from: next, id: 'P-' + cfg.machine + next, device: cfg.device, at: now() + out.length / 1000 };
+        next += rec.count;
+        tx.objectStore('queue').put(r);
+        seq = await req(rs.add(r));
+        out.push(r);
+      }
       kv.put({ ...cfg, next }, 'cfg');
       if (seq > KEEP) rs.delete(IDBKeyRange.upperBound(seq - KEEP));
       await fin;
-      return r;
+      return out;
     }
     async function enqueue(item) {
       const cfg = await get('cfg') || {};
@@ -90,7 +95,7 @@
       await done(tx);
       return b.kv.cfg || null; // 交給設定畫面，請人核對最後一張標籤
     }
-    return { get, set, commitPrint, enqueue, pending, pendingCount, ack, snapshot, recent, setup, exportAll, importAll };
+    return { get, set, commitPrints, enqueue, pending, pendingCount, ack, snapshot, recent, setup, exportAll, importAll };
   }
   root.openStore = openStore;
 })(self);
