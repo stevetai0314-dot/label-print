@@ -7,7 +7,7 @@ test('直接列印與試印', { timeout: 120000 }, async t => {
   try {
     p = await T.open(undefined, { ok: false, search: '?app=1' });
     await t.test('設定連結貼到網址那一格；app=1 要留著', async () => {
-      await p.$eval('#ca', (e, v) => { e.value = v; e.dispatchEvent(new Event('change')); }, `${T.url}#api=${encodeURIComponent(T.apiUrl)}&dept=slit`); A.equal(await p.$eval('#ca', e => e.value), T.apiUrl); A.equal(await txt(p, '[data-dept].on'), '整理課（印新標籤）');
+      await p.$eval('#ca', (e, v) => { e.value = v; e.dispatchEvent(new Event('change')); }, `${T.url}#api=${encodeURIComponent(T.apiUrl)}&dept=slit`); A.equal(await p.$eval('#ca', e => e.value), T.apiUrl); 
       await click(p, '#cg'); await p.waitForFunction(() => document.querySelector('#cn2').value); await click(p, '#cs'); await dlg(false); A.equal(await p.evaluate(() => location.search), '?app=1');
       await click(p, '#helpb'); A.equal(await p.$eval('[data-a4]', e => e.offsetParent), null); await click(p, '#dlg [data-x]');
     });

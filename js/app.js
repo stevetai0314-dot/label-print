@@ -14,8 +14,7 @@
   let lang = +(await db.get('lang') || 0), cfg = await db.get('cfg'), lists = await db.get('lists'), tune = await db.get('tune') || {};
   let s = blank(), rec = [], at = '', tight = false, net = 'up', wait = 0, conflict = !!(await db.get('conflict')), draft = null, printing = false;
   let pend = await db.get('pend') || null, queue = [], link = null, tab = await db.get('tab') || 'pend';
-  let list = await db.get('relabel') || [], lastBatch = await db.get('lastBatch') || null, edit = '', loc = '';
-  const wh = () => cfg?.dept == 'wh';
+  const wh = () => cfg?.dept == 'wh'; // 倉庫：一樣印新標籤，只是不讀待印。由設定連結決定，不用人選
   let flip = !!(await db.get('flip')), paper = await db.get('paper') || 'l'; // 這台的標籤紙：l 撕長邊（現場的紙，內容轉 90 度）、p 撕短邊
   const APP = new URLSearchParams(location.search).get('app') == '1'; // 從桌面圖示開的：按列印直接送標籤機，不跳視窗
   const MANY = 20; // 一次超過這個張數，再問一次
@@ -115,8 +114,8 @@
     so.className = !s.color || (dk && !s.k) ? 'no' : isWhite(s) ? 'w' : '';
     sl.textContent = +s.len > 0 ? s.len + ' ' + UNIT[s.un] : t('nos'); sl.className = +s.len > 0 ? '' : 'no';
     const m = missing(), b = $('#print');
-    b.className = m.length ? 'no' : ''; $('#direct').hidden = !wh() || !!edit;
-    b.innerHTML = m.length ? esc(t('need') + m.join('、')) : wh() ? `${t(edit ? 'updl' : 'addl')}<small>F9</small>` : `${t('print')} ${n}${t('sheets')}${nd() > 1 ? t('plus') + s.cnt + t('sheets') : ''}<small>${code(cfg.next)}${n > 1 ? ' ～ ' + code(cfg.next + n - 1) : ''}　F9</small>`;
+    b.className = m.length ? 'no' : '';
+    b.innerHTML = m.length ? esc(t('need') + m.join('、')) : `${t('print')} ${n}${t('sheets')}${nd() > 1 ? t('plus') + s.cnt + t('sheets') : ''}<small>${code(cfg.next)}${n > 1 ? ' ～ ' + code(cfg.next + n - 1) : ''}　F9</small>`;
     const sum = s.df.reduce((a, d) => a + (+d[1] || 0), 0), g = E.defectGap(s), dn = $('#dn');
     dn.textContent = s.df.some(d => d[0] && d[1]) ? t('sum') + sum + ' / ' + s.qty + unit(s) + (g ? '　' + t(g > 0 ? 'short' : 'more1') + Math.abs(g) + unit(s) : '　✓') : '';
     dn.className = 'n' + (g ? ' warn' : ' good');
@@ -142,7 +141,7 @@
     $$('[data-t]').forEach(e => e.textContent = t(e.dataset.t)); $$('[data-l]').forEach(b => b.classList.toggle('on', +b.dataset.l == lang));
     document.documentElement.lang = lang ? 'vi' : 'zh-Hant';
     status();
-    $('#locrow').hidden = !wh(); $('#pq').placeholder = t('pqh'); $('#part').placeholder = t('ph'); $('#k').placeholder = t('kph');
+    $('#pq').placeholder = t('pqh'); $('#part').placeholder = t('ph'); $('#k').placeholder = t('kph');
     paintFilter();
     $('#pn').textContent = s.met ? `${s.met}　${desc(s.met)}　｜　${t('un')}` : '';
     const own = new Set(cs.map(c => c[0]));
@@ -162,7 +161,7 @@
     }).join('');
     $('#clss').innerHTML = ['1', '2', '3', '7', '9', '0'].map(c => `<button data-cls="${c}" class="${s.cls == c ? 'on' : ''}">${c}</button>`).join('');
     $('#ql').textContent = t(s.un == 4 ? 'pcs' : 'qty'); $$('.qu').forEach(e => e.textContent = unit(s).trim());
-    paintDefects(); paintRecent(); paintPending(); paintList(); paintPaper(); live();
+    paintDefects(); paintRecent(); paintPending(); paintPaper(); live();
     if (!$('#tuner').hidden) paintTuner();
   }
   // 內容沒變就不重畫。按下去的瞬間按鈕被換掉，那一下會沒作用
@@ -178,7 +177,7 @@
     setHtml($('#rl'), `<div class="n" style="margin:0 0 6px">${t('didn')}</div>` + (l.map(x => x.card()).join('') || `<div class="n">${t(q.length ? 'none2' : 'did0')}</div>`));
   }
   function load(o) {
-    link = null; edit = ''; s = { ...blank(), ...structuredClone(o) }; delete s.inch;
+    link = null; s = { ...blank(), ...structuredClone(o) }; delete s.inch;
     ROWS.forEach(i => s.df[i] ??= ['', '']);
     $('#lo').hidden = true; $('#part').value = spec(s.met); $('#k').value = s.k; $('#qty').value = s.qty; $('#cnt').value = s.cnt; $('#loose').value = s.loose; $('#remark').value = s.remark;
     $('#more').open = s.df.some(d => d[0]); $$('#defs input').forEach(i => i.value = ''); paint();
@@ -228,9 +227,9 @@
     return `<div class="r"><button class="go" data-dn="${esc(r.key)}"><span class="big"><span>${rowName(r)}</span><span>${esc(nice(r.color))}</span></span>${esc(r.len)}　${esc(n)}<span class="who">${esc(r.staff)}</span></button><small><span>${esc(seenAt(r.at))}　${esc(r.by)}</span><span class="mk">✓ ${t(all ? 'maybe' : 'some')}</span></small></div>`;
   }
   function paintPending() {
-    const now = tab == 'rl' ? 'rl' : wh() ? 'rel' : 'pend';
+    const now = tab == 'rl' || wh() ? 'rl' : 'pend';
     $('#pq').hidden = wh(); $('.tabs [data-tab=rl]').textContent = t(wh() ? 'rec2' : 'did');
-    $$('.tabs [data-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tab == now); b.hidden = b.dataset.tab == (wh() ? 'pend' : 'rel'); }); ['pend', 'rel', 'rl'].forEach(k => $('#' + k).hidden = k != now);
+    $$('.tabs [data-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tab == now); b.hidden = wh() && b.dataset.tab == 'pend'; }); ['pend', 'rl'].forEach(k => $('#' + k).hidden = k != now);
     const all = openRows(), qs = words();
     const hit = all.filter(r => found(rowText(r), qs)).reverse();
     const top = r => qs.some(q => nrm(r[2]).startsWith(q)) ? 0 : 1; // 找 50B 時，150B 排後面
@@ -279,61 +278,6 @@
     if (b.dataset.h != h) { const f = document.activeElement?.dataset?.sg; b.innerHTML = h; b.dataset.h = h; if (f) b.querySelector(`[data-sg="${f}"]`)?.focus(); }
   }
 
-  /* ---------- 盤點前改標籤（倉庫） ---------- */
-  // 照位置排，沒寫位置的放最後
-  const byLoc = l => [...l].sort((a, b) => !a.loc - !b.loc || a.loc.localeCompare(b.loc, 'en', { numeric: true }));
-  const sheets = l => l.reduce((a, x) => a + E.labelCount(x.o), 0);
-  function paintList() {
-    $('#rc').textContent = list.length || '';
-    setHtml($('#rel'), (list.length ? `<button class="pri" data-all>${t('relall', sheets(list))}</button><div class="n" style="margin:0 0 8px">${t('relhow')}</div>` : `<div class="n">${t('relno')}</div>`)
-      + byLoc(list).map(x => `<div class="r ${edit == x.id ? 'on' : ''}"><button class="go" data-ed="${x.id}"><span class="big"><span>${esc(spec(x.o.met))}</span><span>${esc(E.colorText(x.o))}</span></span>${esc(x.o.len)} ${UNIT[x.o.un]}　${esc(qtyLine(x.o))}</button><small><span>${x.loc ? t('loc') + ' <b>' + esc(x.loc) + '</b>' : t('noloc')}</span><button data-del="${x.id}">${t('del')}</button></small></div>`).join('')
-      + (lastBatch ? `<div class="last"><span class="n">${t('lastb', lastBatch.reduce((a, r) => a + r.count, 0))}　${esc(lastBatch[0].time.slice(5, 16))}</span> <button data-lb>${t('rebatch')}</button></div>` : ''));
-  }
-  async function addItem() {
-    if (!cfg || printing || $('#dlg').open || !filled()) return;
-    printing = true;
-    try {
-      const x = { id: edit || crypto.randomUUID(), o: { ...structuredClone(s), inch: P[s.met]?.inch || '' }, loc, src: 'pc', time: stamp() };
-      list = await db.editList(l => !edit ? [...l, x] : l.some(y => y.id == edit) && l.map(y => y.id == edit ? x : y));
-      load(blank()); toast(t('added', list.length)); $('#loc').focus(); $('#loc').select();
-    } catch (e) { toast(why(e)); list = await db.get('relabel') || []; paint(); }
-    finally { printing = false; }
-  }
-  // 位置對照＋標籤，順序一樣
-  function batchSheets(recs) {
-    let n = 1;
-    const rows = recs.map(r => { const a = n; n += r.count; return { n: r.count > 1 ? `${a}-${n - 1}` : String(a), loc: r.loc || t('noloc'), qty: qtyLine(r.o), text: `${r.spec}　${E.colorText(r.o)}　${r.o.len} ${UNIT[r.o.un]}` }; });
-    return [...Label.buildSlips(rows, t('slip') + '　' + recs[0].date), ...recs.flatMap(r => E.boxes(r.o).flatMap((q, i) => sheet(r.o, q, r.machine + (r.from + i), r.date)))];
-  }
-  async function printAll(sure) {
-    if (!cfg || printing || $('#dlg').open || !list.length) return;
-    printing = true;
-    try {
-      if (!await gate()) return;
-      if (sheets(list) > MANY && sure !== true) return askMany(sheets(list), () => printAll(true));
-      const items = byLoc(list), date = today(), time = stamp();
-      const recs = items.map(x => ({ o: x.o, src: '', job: 'relabel', loc: x.loc, count: E.labelCount(x.o), spec: spec(x.o.met), date, time }));
-      batchSheets(recs.map(r => ({ ...r, machine: 'XXXX', from: 100000 }))); // 先排一次，排不下就不扣號碼
-      const done = await db.commitPrints(recs, items);
-      if (edit) load(blank());
-      await sendToPrinter(batchSheets(done));
-      toast(t('sent', sheets(items)));
-    } catch (e) { toast(why(e)); }
-    finally { printing = false; }
-    await refresh(); sync();
-  }
-  function reprintBatch() {
-    const recs = lastBatch, d = dlg(`<h2>${t('rebatch')}</h2><div class="n">${t('rn')}</div><div class="end"><button data-x>${t('cancel')}</button><button class="pri" id="go">${t('again')} ${recs.reduce((a, r) => a + r.count, 0)}${t('sheets')}</button></div>`);
-    $('#go').onclick = async () => {
-      d.close(); if (!await gate()) return;
-      try {
-        const els = batchSheets(recs);
-        for (const r of recs) await db.enqueue({ type: 'reprint', o: r.o, spec: r.spec, loc: r.loc, count: r.count, time: stamp(), note: E.boxes(r.o).map((_, i) => r.machine + (r.from + i)).join(' ') });
-        await sendToPrinter(els);
-      } catch (e) { toast(why(e)); }
-      await refresh(); sync();
-    };
-  }
   // 這台印對過才能正式印。換了撕的邊或方向，要重新試印
   const sig = () => paper + (flip ? 1 : 0);
   async function gate() { if (await db.get('paperOk') == sig()) return true; paperDialog(); return false; }
@@ -341,7 +285,7 @@
     const d = dlg(`<h2>${t('many', n)}</h2><div class="n">${t('manyn')}</div><div class="end"><button data-x>${t('cancel')}</button><button class="pri" id="go">${t('print')} ${n}${t('sheets')}</button></div>`);
     $('#go').onclick = () => { d.close(); go(); };
   }
-  const why = e => e.message == 'list-changed' ? t('changed') : t('fail') + (e.message == 'code-too-long' ? t('long') : e.message);
+  const why = e => t('fail') + (e.message == 'code-too-long' ? t('long') : e.message);
 
   /* ---------- 下拉選單 ---------- */
   function popup(inp, pop, rows, choose, emptyPicksNone) {
@@ -478,7 +422,7 @@
       if (!await gate()) return;
       const all = E.labelCount(s) + (nd() > 1 ? s.cnt : 0); if (all > MANY && sure !== true) return askMany(all, () => print(true));
       const o = { ...structuredClone(s), inch: P[s.met]?.inch || '' }, qs = E.boxes(o), date = today();
-      const r = await db.commitPrint({ o, src: link ? link.key : '', loc: wh() ? loc : '', count: qs.length, spec: spec(o.met), date, time: stamp() });
+      const r = await db.commitPrint({ o, src: link ? link.key : '', count: qs.length, spec: spec(o.met), date, time: stamp() });
       cfg = await db.get('cfg');
       await sendToPrinter(qs.flatMap((q, i) => sheet(o, q, code(r.from + i), date)));
       load({ ...s, qty: '', cnt: 1, loose: '', df: blank().df }); toast(t('keep')); $('#qty').focus();
@@ -573,7 +517,7 @@
     if (again) { const p = again == 'pull'; again = false; sync(p); }
   }
   const RECENT = () => 60;
-  async function refresh() { cfg = await db.get('cfg'); ({ queue, pend } = await db.snapshot()); wait = queue.length; rec = await db.recent(RECENT()); list = await db.get('relabel') || []; lastBatch = await db.get('lastBatch') || null; paintRecent(); paintPending(); paintList(); status(); if (cfg) live(); }
+  async function refresh() { cfg = await db.get('cfg'); ({ queue, pend } = await db.snapshot()); wait = queue.length; rec = await db.recent(RECENT()); paintRecent(); paintPending(); status(); if (cfg) live(); }
 
   /* ---------- 設定 ---------- */
   // 設定連結：#api=網址&dept=wh。# 後面的字不會送到網站
@@ -588,11 +532,11 @@
   function setupDialog() {
     const c = cfg || {}, h = hash(), u = h.get('api') || new URLSearchParams(location.search).get('api') || c.api || '';
     let got = null, given = '' /* 自動分配到的機台號，沒人用過，可以從 1 開始 */, dept = ['slit', 'wh'].includes(h.get('dept')) ? h.get('dept') : c.dept || 'slit';
-    const d = dlg(`<h2>${t('cfgt')}</h2><label>${t('dept')}</label><div class="ch" style="margin:4px 0">${['slit', 'wh'].map(k => `<button class="s" data-dept="${k}">${t(k)}</button>`).join('')}</div><label>${t('api')}<input id="ca" value="${esc(u)}"></label><label>${t('mcode')}<input id="cm" maxlength="4" value="${esc(c.machine)}"></label><button id="cg" style="margin-top:8px">${t('get')}</button><div class="n" id="ci"></div><label>${t('nextn')}<input id="cn2" inputmode="numeric" value="${cfg ? cfg.next : ''}"></label><div class="n warn" id="ce"></div>${cfg?.api ? `<label>${t('links')}</label><div class="n" style="margin:0 0 4px">${t('linkn')}</div><div class="pair">${['slit', 'wh'].map(k => `<button data-link="${k}">${t(k)}</button>`).join('')}</div><input id="lk" readonly hidden>` : ''}${cfg ? `<button id="pb" style="margin-top:10px">${t('papert')}</button> <button id="cx" style="margin-top:10px">${t('exp')}</button>` : `<label>${t('imp')}<input type="file" id="cf" accept=".json"></label>`}<div class="end">${cfg ? `<button data-x>${t('cancel')}</button>` : ''}<button class="pri" id="cs">${t('start')}</button></div>`);
+    const d = dlg(`<h2>${t('cfgt')}</h2><label>${t('api')}<input id="ca" value="${esc(u)}"></label><label>${t('mcode')}<input id="cm" maxlength="4" value="${esc(c.machine)}"></label><button id="cg" style="margin-top:8px">${t('get')}</button><div class="n" id="ci"></div><label>${t('nextn')}<input id="cn2" inputmode="numeric" value="${cfg ? cfg.next : ''}"></label><div class="n warn" id="ce"></div>${cfg?.api ? `<label>${t('links')}</label><div class="n" style="margin:0 0 4px">${t('linkn')}</div><div class="pair">${['slit', 'wh'].map(k => `<button data-link="${k}">${t(k)}</button>`).join('')}</div><input id="lk" readonly hidden>` : ''}${cfg ? `<button id="pb" style="margin-top:10px">${t('papert')}</button> <button id="cx" style="margin-top:10px">${t('exp')}</button>` : `<label>${t('imp')}<input type="file" id="cf" accept=".json"></label>`}<div class="end">${cfg ? `<button data-x>${t('cancel')}</button>` : ''}<button class="pri" id="cs">${t('start')}</button></div>`);
     if (!cfg) d.oncancel = e => e.preventDefault();
     const err = m => { $('#ce').textContent = m; }, M = () => $('#cm').value.trim().toUpperCase();
     // 桌面圖示開的視窗沒有網址列，設定連結可以直接貼在這一格
-    const unlink = () => { const m = $('#ca').value.match(/[#?&]api=([^&\s]+)(?:&dept=(slit|wh))?/); if (m) { $('#ca').value = decodeURIComponent(m[1]); if (m[2]) { dept = m[2]; mark(); } } };
+    const unlink = () => { const m = $('#ca').value.match(/[#?&]api=([^&\s]+)(?:&dept=(slit|wh))?/); if (m) { $('#ca').value = decodeURIComponent(m[1]); if (m[2]) dept = m[2]; } };
     const read = async () => {
       unlink(); err(''); if (M() && !/^[A-Z]{1,4}$/.test(M())) return err(t('badm'));
       const a = $('#ca').value.trim(); if (!a) return err(t('badapi')); $('#cg').disabled = true;
@@ -600,8 +544,6 @@
         if (!M()) { $('#cm').value = given = await register(a, dept); $('#cn2').value = ''; } const r = await fetchLists(a, M()); if (!r.lists.parts.length) throw 0; got = { a, m: M(), ...r }; $('#ci').textContent = t('got', r.lists.parts.length, r.lists.colors.filter(x => x[1] != '一般色').length, r.last ? M() + r.last : t('nolast')); if (given == M() && !$('#cn2').value) $('#cn2').value = Math.max(r.last, cfg?.machine == M() ? cfg.next - 1 : 0) + 1; return true; }
       catch (e) { got = null; err(t(e.message == 'old' ? 'pold' : 'badapi')); } finally { $('#cg').disabled = false; }
     };
-    const mark = () => d.querySelectorAll('[data-dept]').forEach(b => b.classList.toggle('on', b.dataset.dept == dept)); mark();
-    d.querySelectorAll('[data-dept]').forEach(b => b.onclick = () => { dept = b.dataset.dept; mark(); });
     d.querySelectorAll('[data-link]').forEach(b => b.onclick = async () => {
       const l = $('#lk'); l.value = `${location.origin}${location.pathname}#api=${encodeURIComponent(cfg.api)}&dept=${b.dataset.link}`; l.hidden = false; l.select();
       try { await navigator.clipboard.writeText(l.value); toast(t('copied')); } catch { /* 不能自動複製時，網址已選好，按 Ctrl+C */ }
@@ -621,7 +563,7 @@
       conflict = false; await db.set('conflict', false);
       if (got.lists) await saveLists(got.lists);
       if (cfg.api) api(cfg.api, { ...HEAD, body: JSON.stringify({ machine: cfg.machine, device: cfg.device, dept: cfg.dept, last: cfg.next - 1, items: [], claim: true }) }).then(() => sync(), () => sync());
-      history.replaceState(null, '', location.pathname + (APP ? '?app=1' : '')); d.close(); load(blank()); $(wh() ? '#loc' : '#part').focus();
+      history.replaceState(null, '', location.pathname + (APP ? '?app=1' : '')); d.close(); load(blank()); $('#part').focus();
     };
     if (h.get('api') && !c.machine) read(); // 從設定連結來的，自動要機台號
   }
@@ -650,10 +592,6 @@
     if (d.tab) { tab = d.tab; paintPending(); paintRecent(); await db.set('tab', tab); if (tab == 'pend') sync(); }
     else if (d.p) fromIntake(d.p);
     else if (d.dn) askDone(d.dn);
-    else if ('all' in d) printAll();
-    else if ('lb' in d) reprintBatch();
-    else if (d.ed) { const x = list.find(y => y.id == d.ed); if (x) { load(x.o); edit = x.id; loc = $('#loc').value = x.loc; paint(); $('#qty').focus(); } }
-    else if (d.del) { list = await db.editList(l => l.filter(y => y.id != d.del)); if (edit == d.del) load(blank()); else paintList(); }
     else if (d.sk) { await db.enqueue({ type: d.un ? 'unskip' : 'skip', src: d.sk, time: stamp() }); if (d.un) skipped.delete(d.sk); else { skipped.add(d.sk); if (link?.key == d.sk) load(blank()); } await refresh(); sync(); }
     else if (d.sg) pick(d.sg);
     else if (d.fk) { if (flt[d.fk] == d.fv) delete flt[d.fk]; else flt[d.fk] = d.fv; paintFilter(); }
@@ -682,11 +620,9 @@
   // Enter 只移到下一格，不會直接印出去
   const enter = (a, b) => $(a).onkeydown = e => { if (e.key == 'Enter') { e.preventDefault(); $(b).focus(); } };
   enter('#qty', '#cnt'); enter('#cnt', '#loose'); enter('#loose', '#print');
-  $('#loc').oninput = () => { loc = $('#loc').value.trim(); }; enter('#loc', '#part');
-  const main = () => wh() ? addItem() : print();
-  $('#print').onclick = main; $('#direct').onclick = () => print(); $('#clear').onclick = () => { flt = {}; load(blank()); $('#part').focus(); };
+  $('#print').onclick = () => print(); $('#clear').onclick = () => { flt = {}; load(blank()); $('#part').focus(); };
   $('#tune').onclick = () => { if (cfg) openTuner(); }; $('#sync').onclick = () => { if (cfg?.api) { asked = true; status(); sync(true); } }; $('#cfgb').onclick = () => setupDialog(); $('#helpb').onclick = () => { if (cfg && !printing) openHelp(); };
-  document.addEventListener('keydown', e => { if (e.key == 'F9') { e.preventDefault(); if (!e.repeat) main(); } });
+  document.addEventListener('keydown', e => { if (e.key == 'F9') { e.preventDefault(); if (!e.repeat) print(); } });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState == 'visible' && cfg) sync(); }); // 切回來就更新，剛入庫的才看得到
   window.addEventListener('focus', () => { if (cfg) refresh(); }); window.addEventListener('online', () => sync()); window.addEventListener('offline', () => { net = 'off'; status(); });
   window.addEventListener('hashchange', () => { if (hash().get('api') && !$('#dlg').open && !printing) setupDialog(); });
@@ -694,6 +630,6 @@
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   navigator.storage?.persist?.();
-  if (!cfg || !lists) { paint(); setupDialog(); } else { rec = await db.recent(RECENT()); queue = await db.pending(); wait = queue.length; load(blank()); $(wh() ? '#loc' : '#part').focus(); sync(true); if (hash().get('api')) setupDialog(); }
+  if (!cfg || !lists) { paint(); setupDialog(); } else { rec = await db.recent(RECENT()); queue = await db.pending(); wait = queue.length; load(blank()); $('#part').focus(); sync(true); if (hash().get('api')) setupDialog(); }
   document.body.dataset.ready = '1';
 })();

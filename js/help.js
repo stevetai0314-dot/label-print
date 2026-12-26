@@ -8,15 +8,15 @@
       ['貼到箱子上。一箱貼一張。', 'Dán lên thùng. Mỗi thùng một tem.']
     ],
     wh: [
-      ['照筆記本輸入位置、規格、顏色、剩下的數量，按「加入清單」。一箱一箱加。', 'Nhập theo sổ: vị trí, quy cách, màu, số lượng còn lại, rồi bấm "Thêm vào danh sách". Thêm từng thùng.'],
-      ['全部輸入完，按「全部列印」。最前面會先印位置對照。', 'Nhập hết rồi bấm "In tất cả". Bảng vị trí sẽ in ra đầu tiên.'],
-      ['照位置順序去貼。舊標籤要整張蓋住，不然盤點會多算一箱。', 'Đi dán theo thứ tự vị trí. Phải che kín tem cũ, nếu không kiểm kê sẽ tính thừa một thùng.']
+      ['選規格、顏色、卷長，填數量。', 'Chọn quy cách, màu, độ dài, nhập số lượng.'],
+      ['看右邊的標籤對不對。對了就按「列印」。', 'Xem tem bên phải có đúng không. Đúng rồi thì bấm "In".'],
+      ['貼到箱子上。箱子上有舊標籤的話，要整張蓋住，不然盤點會多算一箱。', 'Dán lên thùng. Nếu thùng có tem cũ thì phải che kín, nếu không kiểm kê sẽ tính thừa một thùng.']
     ]
   };
   const lost = [['剛入庫，待印沒看到', 'Vừa nhập kho mà không thấy trong "Chờ in"'], ['看右上角寫幾分鐘前同步，按一下就更新。還是沒有，到「印過的」找，可能別人印了。', 'Xem góc trên bên phải đồng bộ mấy phút trước, bấm vào để cập nhật. Vẫn không có thì tìm trong "Đã in", có thể người khác đã in.']];
   const jam = {
     slit: ['到「印過的」點那一筆，按補印。號碼不變。不要重新印一張新的。', 'Vào "Đã in", bấm dòng đó rồi in lại. Mã giữ nguyên. Không in tem mới.'],
-    wh: ['整批沒印好按「整批補印」；只有幾張，到「最近列印」按「補印」。號碼不變。', 'Hỏng cả lô thì bấm "In lại cả lô"; chỉ vài tem thì vào "Vừa in" bấm "In lại". Mã giữ nguyên.']
+    wh: ['到左邊「最近列印」按「補印」。號碼不變。不要重新印一張新的。', 'Vào "Vừa in" bên trái bấm "In lại". Mã giữ nguyên. Không in tem mới.']
   };
   const TROUBLE = d => [
     ...(d == 'slit' ? [lost] : []),
@@ -29,7 +29,7 @@
   const esc = x => x.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   function html(dept, lang) {
     const L = lang ? 'vi' : 'zh', w = a => esc(a[lang]), n = STEPS[dept].length;
-    return `<div class="help"><h2>${w(dept == 'wh' ? ['倉庫：盤點前改標籤', 'Kho: sửa tem trước khi kiểm kê'] : ['整理課：印新標籤', 'Chỉnh lý: in tem mới'])}</h2>
+    return `<div class="help"><h2>${w(dept == 'wh' ? ['倉庫：印新標籤', 'Kho: in tem mới'] : ['整理課：印新標籤', 'Chỉnh lý: in tem mới'])}</h2>
       <ol>${STEPS[dept].map(s => `<li>${w(s)}</li>`).join('')}</ol>
       <img src="img/help-${dept}-${L}.webp" alt="${w(['圖上的號碼就是上面的步驟', 'Số trên hình là các bước ở trên'])}">
       <h3>${w(['出狀況時', 'Khi có sự cố'])}</h3>

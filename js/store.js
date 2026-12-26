@@ -20,44 +20,22 @@
     const get = k => req(db.transaction('kv').objectStore('kv').get(k));
     async function set(k, v) { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); await done(tx); }
 
-    // 扣號碼、存紀錄、排入待上傳：一起成功或一起失敗。items＝改標籤清單裡要一起拿掉的那幾筆
-    async function commitPrints(recs, items) {
+    // 扣號碼、存紀錄、排入待上傳：一起成功或一起失敗
+    async function commitPrint(rec) {
       const tx = db.transaction(['kv', 'queue', 'rec'], 'readwrite', { durability: 'strict' }), fin = done(tx);
       fin.catch(() => {});
       const stop = m => { tx.abort(); throw new Error(m); };
       const kv = tx.objectStore('kv'), cfg = await req(kv.get('cfg'));
       if (!cfg || !cfg.machine || !(cfg.next > 0)) stop('no-setup');
-      let next = cfg.next, seq = 0;
-      if ((cfg.machine + (next + recs.reduce((a, r) => a + r.count, 0) - 1)).length > 10) stop('code-too-long');
-      if (items) {
-        // 另一個視窗改過或印過，就不能照舊的內容印
-        const l = await req(kv.get('relabel')) || [], cur = new Map(l.map(x => [x.id, JSON.stringify(x)]));
-        if (items.some(x => cur.get(x.id) != JSON.stringify(x))) stop('list-changed');
-        kv.put(l.filter(x => !items.some(y => y.id == x.id)), 'relabel');
-      }
-      const rs = tx.objectStore('rec'), out = [];
-      for (const rec of recs) {
-        const r = { ...rec, type: 'print', machine: cfg.machine, dept: cfg.dept, from: next, id: 'P-' + cfg.machine + next, device: cfg.device, at: now() + out.length / 1000 };
-        next += rec.count;
-        tx.objectStore('queue').put(r);
-        seq = await req(rs.add(r));
-        out.push(r);
-      }
+      const next = cfg.next + rec.count;
+      if ((cfg.machine + (next - 1)).length > 10) stop('code-too-long');
+      const r = { ...rec, type: 'print', machine: cfg.machine, dept: cfg.dept, from: cfg.next, id: 'P-' + cfg.machine + cfg.next, device: cfg.device, at: now() };
+      tx.objectStore('queue').put(r);
+      const rs = tx.objectStore('rec'), seq = await req(rs.add(r));
       kv.put({ ...cfg, next }, 'cfg');
-      if (items) kv.put(out, 'lastBatch');
       if (seq > KEEP) rs.delete(IDBKeyRange.upperBound(seq - KEEP));
       await fin;
-      return out;
-    }
-    const commitPrint = async rec => (await commitPrints([rec]))[0];
-    // 改標籤清單：{ id, o: 標籤內容, loc: 位置, src: 哪裡來的, time }。讀和寫在同一次交易，兩個視窗不會互相蓋掉
-    async function editList(f) {
-      const tx = db.transaction('kv', 'readwrite'), fin = done(tx), kv = tx.objectStore('kv');
-      fin.catch(() => {});
-      const l = f(await req(kv.get('relabel')) || []);
-      if (!l) { tx.abort(); throw new Error('list-changed'); }
-      kv.put(l, 'relabel'); await fin;
-      return l;
+      return r;
     }
     async function enqueue(item) {
       const cfg = await get('cfg') || {};
@@ -99,7 +77,7 @@
     }
     async function exportAll() {
       const kv = {};
-      for (const k of ['cfg', 'lists', 'tune', 'relabel']) kv[k] = await get(k);
+      for (const k of ['cfg', 'lists', 'tune', 'relabel' /* 舊版的改標籤清單，備份還是帶著 */]) kv[k] = await get(k);
       return { app: NAME, at: new Date().toISOString(), kv, queue: await pending(), rec: (await recent(KEEP)).reverse() };
     }
     async function importAll(b) {
@@ -112,7 +90,7 @@
       await done(tx);
       return b.kv.cfg || null; // 交給設定畫面，請人核對最後一張標籤
     }
-    return { get, set, commitPrint, commitPrints, editList, enqueue, pending, pendingCount, ack, snapshot, recent, setup, exportAll, importAll };
+    return { get, set, commitPrint, enqueue, pending, pendingCount, ack, snapshot, recent, setup, exportAll, importAll };
   }
   root.openStore = openStore;
 })(self);

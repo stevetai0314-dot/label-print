@@ -23,13 +23,10 @@ const DIR = path.join(__dirname, '../img');
       await p.waitForFunction(() => document.querySelector('#cn2')?.value); await click(p, '#cs'); await p.waitForFunction(() => !document.querySelector('#dlg').open); await T.synced(p);
       const K = '2026-12-23 09:00:00#1';
       if (dept == 'slit') { await p.waitForSelector(`[data-p="${K}"]`); await click(p, `[data-p="${K}"]`); await click(p, '[data-sg=C0500B1NNN1]'); }
-      else for (const [loc, part, q, add] of [['A-03-2', '50 B', '12', 1], ['B-01-1', '25 ATN', '8', 1], ['B-04-3', '50 B', '5', 0]]) {
-        await val(p, '#loc', loc); await T.part(p, part); await click(p, '[data-color=A170]'); await val(p, '#qty', q);
-        if (add) { const n = await p.$$eval('#rel .r', e => e.length); await click(p, '#print'); await p.waitForFunction(n => document.querySelectorAll('#rel .r').length > n, {}, n); }
-      }
+      else { await T.part(p, '50 B'); await click(p, '[data-color=A170]'); await val(p, '#qty', '12'); }
       for (const [l, L] of [['0', 'zh'], ['1', 'vi']]) {
         await click(p, `[data-l="${l}"]`); await p.evaluate(() => document.activeElement.blur()); await new Promise(r => setTimeout(r, 300)); // 收起下拉選單
-        await mark(p, dept == 'slit' ? [['1', `.r:has([data-p="${K}"])`], ['2', '#from .ch'], ['3', '#print']] : [['1', '#print'], ['2', '[data-all]']]);
+        await mark(p, dept == 'slit' ? [['1', `.r:has([data-p="${K}"])`], ['2', '#from .ch'], ['3', '#print']] : [['1', '#part'], ['2', '#print']]);
         await shot(p, `help-${dept}-${L}.webp`);
         if (dept == 'slit') {
           await mark(p, []); await click(p, '#cfgb'); await click(p, '#pb'); await p.waitForSelector('[data-try]'); await click(p, '[data-try]'); await p.waitForSelector('[data-good]'); await p.evaluate(() => document.activeElement.blur());
