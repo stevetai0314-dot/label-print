@@ -16,7 +16,9 @@
   let pend = await db.get('pend') || null, queue = [], link = null, tab = await db.get('tab') || 'pend';
   let list = await db.get('relabel') || [], lastBatch = await db.get('lastBatch') || null, edit = '', loc = '';
   const wh = () => cfg?.dept == 'wh';
-  let flip = !!(await db.get('flip')), paper = await db.get('paper') || 'p'; // 這台的標籤紙：p 撕短邊、l 撕長邊（內容轉 90 度）
+  let flip = !!(await db.get('flip')), paper = await db.get('paper') || 'l'; // 這台的標籤紙：l 撕長邊（現場的紙，內容轉 90 度）、p 撕短邊
+  const APP = new URLSearchParams(location.search).get('app') == '1'; // 從桌面圖示開的：按列印直接送標籤機，不跳視窗
+  const MANY = 20; // 一次超過這個張數，再問一次
   let syncAt = await db.get('syncAt') || 0; // 最後一次真的連到 Google 的時間
   let asked = false; // 有人按了更新，還沒跑完
   const code = n => cfg.machine + n;
@@ -303,10 +305,12 @@
     const rows = recs.map(r => { const a = n; n += r.count; return { n: r.count > 1 ? `${a}-${n - 1}` : String(a), loc: r.loc || t('noloc'), qty: qtyLine(r.o), text: `${r.spec}　${E.colorText(r.o)}　${r.o.len} ${UNIT[r.o.un]}` }; });
     return [...Label.buildSlips(rows, t('slip') + '　' + recs[0].date), ...recs.flatMap(r => E.boxes(r.o).flatMap((q, i) => sheet(r.o, q, r.machine + (r.from + i), r.date)))];
   }
-  async function printAll() {
+  async function printAll(sure) {
     if (!cfg || printing || $('#dlg').open || !list.length) return;
     printing = true;
     try {
+      if (!await gate()) return;
+      if (sheets(list) > MANY && sure !== true) return askMany(sheets(list), () => printAll(true));
       const items = byLoc(list), date = today(), time = stamp();
       const recs = items.map(x => ({ o: x.o, src: '', job: 'relabel', loc: x.loc, count: E.labelCount(x.o), spec: spec(x.o.met), date, time }));
       batchSheets(recs.map(r => ({ ...r, machine: 'XXXX', from: 100000 }))); // 先排一次，排不下就不扣號碼
@@ -321,7 +325,7 @@
   function reprintBatch() {
     const recs = lastBatch, d = dlg(`<h2>${t('rebatch')}</h2><div class="n">${t('rn')}</div><div class="end"><button data-x>${t('cancel')}</button><button class="pri" id="go">${t('again')} ${recs.reduce((a, r) => a + r.count, 0)}${t('sheets')}</button></div>`);
     $('#go').onclick = async () => {
-      d.close();
+      d.close(); if (!await gate()) return;
       try {
         const els = batchSheets(recs);
         for (const r of recs) await db.enqueue({ type: 'reprint', o: r.o, spec: r.spec, loc: r.loc, count: r.count, time: stamp(), note: E.boxes(r.o).map((_, i) => r.machine + (r.from + i)).join(' ') });
@@ -329,6 +333,13 @@
       } catch (e) { toast(why(e)); }
       await refresh(); sync();
     };
+  }
+  // 這台印對過才能正式印。換了撕的邊或方向，要重新試印
+  const sig = () => paper + (flip ? 1 : 0);
+  async function gate() { if (await db.get('paperOk') == sig()) return true; paperDialog(); return false; }
+  function askMany(n, go) {
+    const d = dlg(`<h2>${t('many', n)}</h2><div class="n">${t('manyn')}</div><div class="end"><button data-x>${t('cancel')}</button><button class="pri" id="go">${t('print')} ${n}${t('sheets')}</button></div>`);
+    $('#go').onclick = () => { d.close(); go(); };
   }
   const why = e => e.message == 'list-changed' ? t('changed') : t('fail') + (e.message == 'code-too-long' ? t('long') : e.message);
 
@@ -361,7 +372,7 @@
   $('#part').addEventListener('input', () => { if (s.met) { s.met = ''; $('#pn').textContent = ''; live(); paintFilter(); } });
   $('#k').addEventListener('input', () => { if (s.k) { s.k = ''; live(); } });
 
-  function dlg(h) { const d = $('#dlg'); d.innerHTML = h; d.oncancel = null; d.showModal(); return d; }
+  function dlg(h) { const d = $('#dlg'); d.innerHTML = h; d.oncancel = null; if (!d.open) d.showModal(); return d; }
   $('#dlg').addEventListener('click', e => { if (e.target.closest('[data-x]')) $('#dlg').close(); });
   function addColor(n) {
     const d = dlg(`<h2>${t('at')}</h2><input id="nk" maxlength="16" value="${esc(n)}" aria-label="${t('kn')}"><input id="nw" maxlength="40" placeholder="${t('who')}" aria-label="${t('who')}"><div class="n warn" id="ne"></div><div class="end"><button data-x>${t('cancel')}</button><button class="pri" id="ns">${t('save')}</button></div>`);
@@ -419,8 +430,6 @@
   function paintPaper() {
     const [w, h] = paper == 'l' ? [102, 62] : [62, 102];
     $('#page').textContent = `@page{size:${w}mm ${h}mm;margin:0}`;
-    setHtml($('#paper summary'), `${t('pq')}　${w / 10} × ${h / 10} cm${flip ? '　' + t('flip') : ''}`);
-    setHtml($('#paper div'), `${t('paper')}<div class="pair">${['p', 'l'].map(k => `<button data-paper="${k}" class="${k == paper ? 'on' : ''}">${t('p' + k)}</button>`).join('')}</div><div class="pair"><button data-flip class="${flip ? 'on' : ''}">${t('flip')}</button><button data-try>${t('try')}</button></div>${t('pnote', w / 10, h / 10)}`);
   }
   async function sendToPrinter(els) {
     paintPaper();
@@ -430,12 +439,25 @@
     const title = document.title; document.title = 'label';
     try { window.print(); } finally { document.title = title; }
   }
-  // 試印：不扣號碼、不記錄。表單沒填好就用清單裡的第一個料號當樣本
-  async function tryPrint() {
-    if (!cfg || printing || !IDX.length) return;
-    const o = missing().length ? { ...blank(), met: IDX[0].m, color: 'A170', len: '27.5', un: 1, qty: '10' } : s;
-    printing = true;
-    try { await sendToPrinter([Label.buildLabel(o, { ...opts(o, o.qty, 'TEST'), qr: true }).el]); } finally { printing = false; }
+  // 標籤紙和試印：不扣號碼、不記錄。印完要人看過、按「印對了」才算數
+  async function paperDialog(step = '') {
+    const ok = await db.get('paperOk') == sig(), [w, h] = paper == 'l' ? [10.2, 6.2] : [6.2, 10.2];
+    const d = dlg(`<div id="paper"><h2>${t('papert')}</h2>${ok ? `<div class="n good">${t('pok')}</div>` : step ? '' : `<div class="n warn">${t('pfirst')}</div>`}
+      <label>${t('paper')}</label><div class="pair">${['l', 'p'].map(k => `<button data-paper="${k}" class="${k == paper ? 'on' : ''}">${t('p' + k)}</button>`).join('')}</div><div class="pair"><button data-flip class="${flip ? 'on' : ''}">${t('flip')}</button></div><div class="n">${t('pnote', w, h)}</div>
+      ${step == 'check' ? `<div class="hint"><b>${t('pask')}</b><ol>${['pc1', 'pc2', 'pc3'].map(k => `<li>${t(k)}</li>`).join('')}</ol><div class="pair"><button data-bad>${t('pbad')}</button><button data-good class="pri">${t('pgood')}</button></div></div>` : ''}
+      <details ${step == 'bad' ? 'open' : ''}><summary>${t('pq')}</summary><ul>${['pf1', 'pf2', 'pf3'].map(k => `<li>${t(k)}</li>`).join('')}</ul><a href="linux/" target="_blank">${t('plinux')}</a></details></div>
+      <div class="end"><button data-x>${t('close')}</button><button data-try class="${step == 'check' ? '' : 'pri'}">${t('try')}</button></div>`);
+    const on = (q, f) => { const b = d.querySelector(q); if (b) b.onclick = f; };
+    d.querySelectorAll('[data-paper]').forEach(b => b.onclick = async () => { paper = b.dataset.paper; await db.set('paper', paper); paintPaper(); paperDialog(step == 'bad' ? 'bad' : ''); });
+    on('[data-flip]', async () => { flip = !flip; await db.set('flip', flip); paintPaper(); paperDialog(step == 'bad' ? 'bad' : ''); });
+    on('[data-try]', async () => {
+      if (printing) return;
+      printing = true; d.close();
+      try { await sendToPrinter([Label.buildTest(t('tt'), t('tno'))]); } finally { printing = false; }
+      paperDialog('check');
+    });
+    on('[data-bad]', async () => { await db.set('paperOk', ''); paperDialog('bad'); }); // 以前印對過，現在不對，也要重新試印
+    on('[data-good]', async () => { await db.set('paperOk', sig()); d.close(); toast(t('pdone')); });
   }
   function firstGap() {
     const m = E.missing(s);
@@ -449,10 +471,12 @@
     { const q = firstGap(); if (/^#d\d|q2/.test(q)) $('#more').open = true; $(q).focus(); $(q).select?.(); toast(t('need') + m.join('、')); }
     return false;
   }
-  async function print() {
+  async function print(sure) {
     if (!cfg || printing || $('#dlg').open || !filled()) return;
     printing = true;
     try {
+      if (!await gate()) return;
+      const all = E.labelCount(s) + (nd() > 1 ? s.cnt : 0); if (all > MANY && sure !== true) return askMany(all, () => print(true));
       const o = { ...structuredClone(s), inch: P[s.met]?.inch || '' }, qs = E.boxes(o), date = today();
       const r = await db.commitPrint({ o, src: link ? link.key : '', loc: wh() ? loc : '', count: qs.length, spec: spec(o.met), date, time: stamp() });
       cfg = await db.get('cfg');
@@ -468,7 +492,7 @@
     if (r.count == 1) d.querySelector('[data-n]').classList.add('on'); up();
     d.querySelectorAll('[data-n]').forEach(b => b.onclick = () => { b.classList.toggle('on'); up(); });
     $('#go').onclick = async () => {
-      const ns = on(), qs = E.boxes(r.o); d.close();
+      const ns = on(), qs = E.boxes(r.o); d.close(); if (!await gate()) return;
       try {
         const els = ns.flatMap(i => sheet(r.o, qs[i], r.machine + (r.from + i), r.date));
         await db.enqueue({ type: 'reprint', o: r.o, spec: r.spec, count: ns.length, time: stamp(), note: ns.map(i => r.machine + (r.from + i)).join(' ') });
@@ -564,11 +588,13 @@
   function setupDialog() {
     const c = cfg || {}, h = hash(), u = h.get('api') || new URLSearchParams(location.search).get('api') || c.api || '';
     let got = null, given = '' /* 自動分配到的機台號，沒人用過，可以從 1 開始 */, dept = ['slit', 'wh'].includes(h.get('dept')) ? h.get('dept') : c.dept || 'slit';
-    const d = dlg(`<h2>${t('cfgt')}</h2><label>${t('dept')}</label><div class="ch" style="margin:4px 0">${['slit', 'wh'].map(k => `<button class="s" data-dept="${k}">${t(k)}</button>`).join('')}</div><label>${t('api')}<input id="ca" value="${esc(u)}"></label><label>${t('mcode')}<input id="cm" maxlength="4" value="${esc(c.machine)}"></label><button id="cg" style="margin-top:8px">${t('get')}</button><div class="n" id="ci"></div><label>${t('nextn')}<input id="cn2" inputmode="numeric" value="${cfg ? cfg.next : ''}"></label><div class="n warn" id="ce"></div>${cfg?.api ? `<label>${t('links')}</label><div class="n" style="margin:0 0 4px">${t('linkn')}</div><div class="pair">${['slit', 'wh'].map(k => `<button data-link="${k}">${t(k)}</button>`).join('')}</div><input id="lk" readonly hidden>` : ''}${cfg ? `<button id="cx" style="margin-top:10px">${t('exp')}</button>` : `<label>${t('imp')}<input type="file" id="cf" accept=".json"></label>`}<div class="end">${cfg ? `<button data-x>${t('cancel')}</button>` : ''}<button class="pri" id="cs">${t('start')}</button></div>`);
+    const d = dlg(`<h2>${t('cfgt')}</h2><label>${t('dept')}</label><div class="ch" style="margin:4px 0">${['slit', 'wh'].map(k => `<button class="s" data-dept="${k}">${t(k)}</button>`).join('')}</div><label>${t('api')}<input id="ca" value="${esc(u)}"></label><label>${t('mcode')}<input id="cm" maxlength="4" value="${esc(c.machine)}"></label><button id="cg" style="margin-top:8px">${t('get')}</button><div class="n" id="ci"></div><label>${t('nextn')}<input id="cn2" inputmode="numeric" value="${cfg ? cfg.next : ''}"></label><div class="n warn" id="ce"></div>${cfg?.api ? `<label>${t('links')}</label><div class="n" style="margin:0 0 4px">${t('linkn')}</div><div class="pair">${['slit', 'wh'].map(k => `<button data-link="${k}">${t(k)}</button>`).join('')}</div><input id="lk" readonly hidden>` : ''}${cfg ? `<button id="pb" style="margin-top:10px">${t('papert')}</button> <button id="cx" style="margin-top:10px">${t('exp')}</button>` : `<label>${t('imp')}<input type="file" id="cf" accept=".json"></label>`}<div class="end">${cfg ? `<button data-x>${t('cancel')}</button>` : ''}<button class="pri" id="cs">${t('start')}</button></div>`);
     if (!cfg) d.oncancel = e => e.preventDefault();
     const err = m => { $('#ce').textContent = m; }, M = () => $('#cm').value.trim().toUpperCase();
+    // 桌面圖示開的視窗沒有網址列，設定連結可以直接貼在這一格
+    const unlink = () => { const m = $('#ca').value.match(/[#?&]api=([^&\s]+)(?:&dept=(slit|wh))?/); if (m) { $('#ca').value = decodeURIComponent(m[1]); if (m[2]) { dept = m[2]; mark(); } } };
     const read = async () => {
-      err(''); if (M() && !/^[A-Z]{1,4}$/.test(M())) return err(t('badm'));
+      unlink(); err(''); if (M() && !/^[A-Z]{1,4}$/.test(M())) return err(t('badm'));
       const a = $('#ca').value.trim(); if (!a) return err(t('badapi')); $('#cg').disabled = true;
       try {
         if (!M()) { $('#cm').value = given = await register(a, dept); $('#cn2').value = ''; } const r = await fetchLists(a, M()); if (!r.lists.parts.length) throw 0; got = { a, m: M(), ...r }; $('#ci').textContent = t('got', r.lists.parts.length, r.lists.colors.filter(x => x[1] != '一般色').length, r.last ? M() + r.last : t('nolast')); if (given == M() && !$('#cn2').value) $('#cn2').value = Math.max(r.last, cfg?.machine == M() ? cfg.next - 1 : 0) + 1; return true; }
@@ -580,7 +606,7 @@
       const l = $('#lk'); l.value = `${location.origin}${location.pathname}#api=${encodeURIComponent(cfg.api)}&dept=${b.dataset.link}`; l.hidden = false; l.select();
       try { await navigator.clipboard.writeText(l.value); toast(t('copied')); } catch { /* 不能自動複製時，網址已選好，按 Ctrl+C */ }
     });
-    $('#cg').onclick = read;
+    $('#ca').onchange = unlink; $('#cg').onclick = read; if ($('#pb')) $('#pb').onclick = () => paperDialog();
     if ($('#cf')) $('#cf').onchange = async e => {
       try { const p = await db.importAll(JSON.parse(await e.target.files[0].text())); lists = await db.get('lists'); tune = await db.get('tune') || {}; useLists(lists); got = { a: p?.api || '', m: p?.machine || '', last: p ? p.next - 1 : 0, offline: true }; $('#ca').value = got.a; $('#cm').value = got.m; $('#ci').textContent = t('got', lists.parts.length, KS.length, p ? p.machine + (p.next - 1) : t('nolast')); err(''); }
       catch { err(t('badimp')); }
@@ -595,14 +621,14 @@
       conflict = false; await db.set('conflict', false);
       if (got.lists) await saveLists(got.lists);
       if (cfg.api) api(cfg.api, { ...HEAD, body: JSON.stringify({ machine: cfg.machine, device: cfg.device, dept: cfg.dept, last: cfg.next - 1, items: [], claim: true }) }).then(() => sync(), () => sync());
-      history.replaceState(null, '', location.pathname); d.close(); load(blank()); $(wh() ? '#loc' : '#part').focus();
+      history.replaceState(null, '', location.pathname + (APP ? '?app=1' : '')); d.close(); load(blank()); $(wh() ? '#loc' : '#part').focus();
     };
     if (h.get('api') && !c.machine) read(); // 從設定連結來的，自動要機台號
   }
 
   /* ---------- 怎麼用 ---------- */
   function openHelp() {
-    const h = Help.html(wh() ? 'wh' : 'slit', lang), d = dlg(`${h}<div class="end stick"><button data-a4>${t('a4')}</button><button class="pri" data-x>${t('close')}</button></div>`);
+    const h = Help.html(wh() ? 'wh' : 'slit', lang), d = dlg(`${h}<div class="end stick"><button data-a4 ${APP ? 'hidden' : ''}>${t('a4')}</button><button class="pri" data-x>${t('close')}</button></div>`);
     d.scrollTop = 0; d.querySelector('[data-x]').focus({ preventScroll: true });
     d.querySelector('[data-a4]').onclick = async () => {
       if (printing) return;
@@ -624,9 +650,6 @@
     if (d.tab) { tab = d.tab; paintPending(); paintRecent(); await db.set('tab', tab); if (tab == 'pend') sync(); }
     else if (d.p) fromIntake(d.p);
     else if (d.dn) askDone(d.dn);
-    else if ('flip' in d) { flip = !flip; await db.set('flip', flip); paintPaper(); }
-    else if ('try' in d) tryPrint();
-    else if (d.paper) { paper = d.paper; await db.set('paper', paper); paintPaper(); }
     else if ('all' in d) printAll();
     else if ('lb' in d) reprintBatch();
     else if (d.ed) { const x = list.find(y => y.id == d.ed); if (x) { load(x.o); edit = x.id; loc = $('#loc').value = x.loc; paint(); $('#qty').focus(); } }
@@ -661,7 +684,7 @@
   enter('#qty', '#cnt'); enter('#cnt', '#loose'); enter('#loose', '#print');
   $('#loc').oninput = () => { loc = $('#loc').value.trim(); }; enter('#loc', '#part');
   const main = () => wh() ? addItem() : print();
-  $('#print').onclick = main; $('#direct').onclick = print; $('#clear').onclick = () => { flt = {}; load(blank()); $('#part').focus(); };
+  $('#print').onclick = main; $('#direct').onclick = () => print(); $('#clear').onclick = () => { flt = {}; load(blank()); $('#part').focus(); };
   $('#tune').onclick = () => { if (cfg) openTuner(); }; $('#sync').onclick = () => { if (cfg?.api) { asked = true; status(); sync(true); } }; $('#cfgb').onclick = () => setupDialog(); $('#helpb').onclick = () => { if (cfg && !printing) openHelp(); };
   document.addEventListener('keydown', e => { if (e.key == 'F9') { e.preventDefault(); if (!e.repeat) main(); } });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState == 'visible' && cfg) sync(); }); // 切回來就更新，剛入庫的才看得到

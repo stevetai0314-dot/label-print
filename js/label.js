@@ -141,5 +141,18 @@
       return root;
     });
   }
-  root.Label = { buildSlips, LAY, tuneKeys: keys(LAY), buildLabel, buildDefectLabel, setDefectNames, qtyText };
+  // 試印：外框、兩支 5 公分尺、一個 QR。尺量起來不是 5 公分就是被縮放了
+  function buildTest(title, note) {
+    const root = el('lb'), at = (x, y, w, h, css = '', text) => { const d = el('', `position:absolute;box-sizing:border-box;left:${mm(x)};top:${mm(y)};width:${mm(w)};height:${mm(h)};${css}`, text); root.append(d); return d; };
+    const big = (y, h, fs, text) => at(2, y, 58, h, `font-weight:700;font-size:${mm(fs)};line-height:${mm(h)};text-align:center;white-space:nowrap`, text), ink = 'background:#000';
+    at(1, 1, 60, 100, `border:${mm(.4)} solid #000`); const top = at(1, 1, 60, 7); top.dataset.f = 'top'; top.innerHTML = stripes(60, 7).replace('style="', 'style="position:absolute;');
+    big(9, 9, 6.5, title); big(18, 5, 3.6, note);
+    at(6, 32, 50, .4, ink).dataset.f = 'rx'; at(12, 44, .4, 50, ink).dataset.f = 'ry';
+    for (let i = 0; i <= 5; i++) { const n = i % 5 ? 3 : 5; at(6 + i * 10 - (i == 5 ? .4 : 0), 32 - n, .4, n, ink); at(12 - n, 44 + i * 10 - (i == 5 ? .4 : 0), n, .4, ink); }
+    big(33, 6, 4.5, '5 cm'); at(14, 66, 12, 6, `font-weight:700;font-size:${mm(4.5)};line-height:${mm(6)}`, '5 cm');
+    const d = at(29, 54, 30, 30); d.dataset.f = 'qr'; d.innerHTML = qrSvg(E.makeQR(qrcode, 'TEST '.repeat(10).trim(), 30), 30, 30);
+    d.querySelector('svg').style.position = 'absolute';
+    return root;
+  }
+  root.Label = { buildTest, buildSlips, LAY, tuneKeys: keys(LAY), buildLabel, buildDefectLabel, setDefectNames, qtyText };
 })(self);

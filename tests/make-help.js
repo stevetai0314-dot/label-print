@@ -32,9 +32,9 @@ const DIR = path.join(__dirname, '../img');
         await mark(p, dept == 'slit' ? [['1', `.r:has([data-p="${K}"])`], ['2', '#from .ch'], ['3', '#print']] : [['1', '#print'], ['2', '[data-all]']]);
         await shot(p, `help-${dept}-${L}.webp`);
         if (dept == 'slit') {
-          await mark(p, []); await click(p, '[data-paper=l]'); await p.waitForSelector('[data-paper=l].on'); await p.$eval('#paper', e => { e.open = true; }); await p.$eval('#paper', e => e.scrollIntoView({ block: 'end' })); await new Promise(r => setTimeout(r, 100));
-          const c = await p.$eval('#paper', e => { const r = e.getBoundingClientRect(), t = document.querySelector('#tune').getBoundingClientRect(); return { x: r.left - 6, y: t.top - 6, width: r.width + 12, height: r.bottom - t.top + 12 }; });
-          await shot(p, `help-paper-${L}.webp`, c); await p.$eval('#paper', e => { e.open = false; });
+          await mark(p, []); await click(p, '#cfgb'); await click(p, '#pb'); await p.waitForSelector('[data-try]'); await click(p, '[data-try]'); await p.waitForSelector('[data-good]'); await p.evaluate(() => document.activeElement.blur());
+          const c = await p.$eval('#dlg', e => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; });
+          await shot(p, `help-paper-${L}.webp`, c); await click(p, '#dlg [data-x]');
         }
       }
       await ctx.close();

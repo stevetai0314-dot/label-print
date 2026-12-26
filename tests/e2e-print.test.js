@@ -12,7 +12,7 @@ test('列印畫面', { timeout: 120000 }, async t => {
       s.forEach(x => { A.equal(x.qr[1], x.qr[0]); A.deepEqual(x.over, []); A.match(x.text, /170/); });
       const pdf = Buffer.from(await p.pdf({ preferCSSPageSize: true, printBackground: true })); fs.writeFileSync(__dirname + '/out/4.pdf', pdf);
       const box = [...pdf.toString('latin1').matchAll(/\/MediaBox\s*\[([^\]]+)\]/g)].map(m => m[1].trim().split(/\s+/).map(Number));
-      A.equal(box.length, 4); box.forEach(b => { A.ok(Math.abs(b[2] - 175.7) < 1.2, 'w ' + b[2]); A.ok(Math.abs(b[3] - 289.1) < 1.2, 'h ' + b[3]); });
+      A.equal(box.length, 4); box.forEach(b => { A.ok(Math.abs(b[2] - 289.1) < 1.2, 'w ' + b[2]); A.ok(Math.abs(b[3] - 175.7) < 1.2, 'h ' + b[3]); });
     });
     await t.test('特殊色帶色號；ZZ-990 黑底，1234 不是', async () => {
       for (const [k, inv] of [['1234', false], ['ZZ-990', true], ['0123', false]]) {
@@ -59,18 +59,18 @@ test('列印畫面', { timeout: 120000 }, async t => {
     await t.test('撕長邊：紙 102×62，內容轉 90 度，一張一頁；重新整理還記得；可以切回來', async () => {
       const boxes = async f => { const pdf = Buffer.from(await p.pdf({ preferCSSPageSize: true, printBackground: true })); fs.writeFileSync(__dirname + '/out/' + f, pdf); return [...pdf.toString('latin1').matchAll(/\/MediaBox\s*\[([^\]]+)\]/g)].map(m => m[1].trim().split(/\s+/).map(Number).slice(2)); };
       const near = (b, w, h) => A.ok(Math.abs(b[0] - w) < 1.2 && Math.abs(b[1] - h) < 1.2, b.join('x'));
-      await click(p, '[data-paper=l]'); await p.waitForSelector('[data-paper=l].on'); await p.reload(); await p.waitForSelector('body[data-ready]'); A.match(await txt(p, '#paper .on'), /長邊/);
+      await T.paper(p, 'p'); await T.paper(p, 'l'); await p.reload(); await p.waitForSelector('body[data-ready]');
       await part(p, '25 ATN'); await click(p, '[data-color=A170]'); await val(p, '#qty', '4'); await val(p, '#cnt', '2'); await go(p);
       // 每頁畫了幾段文字：拆頁被切掉時，前面幾頁會比較少
       const texts = f => { const b = fs.readFileSync(__dirname + '/out/' + f), s = b.toString('latin1'), out = []; for (const m of s.matchAll(/stream\r?\n/g)) { if (s.slice(m.index - 3, m.index) == 'end') continue; const a = m.index + m[0].length; try { const t = require('zlib').inflateSync(b.subarray(a, s.indexOf('endstream', a))).toString('latin1'), n = (t.match(/\bBT\b/g) || []).length; if (n) out.push(n); } catch { /* 不是壓縮的內容 */ } } return out; };
       const l = await boxes('land.pdf'); A.equal(l.length, 2); l.forEach(b => near(b, 289.1, 175.7));
-      const look = async () => { await p.emulateMediaType('print'); const g = await p.evaluate(() => { const R = e => e.getBoundingClientRect(), a = document.querySelector('#sheets .pg'), q = R(a), b = R(a.querySelector('.lb')), s = R(a.querySelector('[data-f=ver]')); return { fit: [b.left - q.left, b.top - q.top, b.width - q.width, b.height - q.height].map(Math.round), strip: s.height > s.width ? (s.left > q.left + q.width / 2 ? 'right' : 'left') : s.top > q.top + q.height / 2 ? 'bottom' : 'top' }; }); await p.emulateMediaType(null); return g; };
+      const look = async () => { await p.emulateMediaType('print'); const g = await p.evaluate(() => { const R = e => e.getBoundingClientRect(), a = document.querySelector('#sheets .pg'), q = R(a), b = R(a.querySelector('.lb')), s = R(a.querySelector('[data-f=ver],[data-f=top]')); return { fit: [b.left - q.left, b.top - q.top, b.width - q.width, b.height - q.height].map(Math.round), strip: s.height > s.width ? (s.left > q.left + q.width / 2 ? 'right' : 'left') : s.top > q.top + q.height / 2 ? 'bottom' : 'top' }; }); await p.emulateMediaType(null); return g; };
       A.deepEqual(await look(), { fit: [0, 0, 0, 0], strip: 'right' });
-      const nx = await txt(p, '#nx'), logs = T.gas.rows('列印紀錄2026').length, tryIt = async () => { const n = await p.evaluate(() => window.prints); await click(p, '[data-try]'); await p.waitForFunction(n => window.prints > n, {}, n); await new Promise(r => setTimeout(r, 50)); };
-      await click(p, '#clear'); await click(p, '[data-flip]'); await tryIt(); A.deepEqual(await look(), { fit: [0, 0, 0, 0], strip: 'left' }); await click(p, '[data-paper=p]'); await tryIt(); A.deepEqual(await look(), { fit: [0, 0, 0, 0], strip: 'bottom' });
-      const u = await boxes('flip.pdf'); A.equal(u.length, 1); near(u[0], 175.7, 289.1); A.match((await p.$eval('#sheets', e => e.innerText)), /10 r/); await click(p, '[data-flip]'); A.equal(await txt(p, '#nx'), nx, '試印不扣號碼'); A.equal(T.gas.rows('列印紀錄2026').length, logs);
+      const nx = await txt(p, '#nx'), logs = T.gas.rows('列印紀錄2026').length, tryIt = () => T.tryOne(p);
+      await click(p, '#clear'); await T.paper(p, 'flip'); await tryIt(); A.deepEqual(await look(), { fit: [0, 0, 0, 0], strip: 'left' }); await T.paper(p, 'p'); await tryIt(); A.deepEqual(await look(), { fit: [0, 0, 0, 0], strip: 'bottom' });
+      const u = await boxes('flip.pdf'); A.equal(u.length, 1); near(u[0], 175.7, 289.1); A.match((await p.$eval('#sheets', e => e.innerText)), /5 cm/); await T.paper(p, 'flip'); await T.okPaper(p, 'p0'); A.equal(await txt(p, '#nx'), nx, '試印不扣號碼'); A.equal(T.gas.rows('列印紀錄2026').length, logs);
       await part(p, '25 ATN'); await click(p, '[data-color=A170]');
-      await click(p, '[data-paper=p]'); await val(p, '#qty', '4'); await go(p); const v = await boxes('port.pdf'); A.equal(v.length, 1); near(v[0], 175.7, 289.1);
+      await val(p, '#qty', '4'); await go(p); const v = await boxes('port.pdf'); A.equal(v.length, 1); near(v[0], 175.7, 289.1);
       const [full] = texts('port.pdf'); A.ok(full > 5); A.deepEqual(texts('land.pdf'), [full, full], '橫印每一張都要完整');
     });
     await t.test('Sheet 紀錄對得上、畫面沒有錯誤', async () => {

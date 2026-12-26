@@ -21,7 +21,7 @@
   const TROUBLE = d => [
     ...(d == 'slit' ? [lost] : []),
     [['沒印出來、卡紙、印壞', 'Không in ra, kẹt giấy, in hỏng'], jam[d]],
-    [['印出來方向不對', 'In ra sai hướng'], ['點右下「印出來不對？」，換短邊或長邊，再按「試印一張」。試印的標籤不要貼到箱子上。', 'Bấm "In ra không đúng?" ở góc dưới bên phải, đổi cạnh ngắn hoặc cạnh dài, rồi bấm "In thử một tem". Không dán tem in thử lên thùng.']],
+    [['印出來方向或大小不對', 'In ra sai hướng hoặc sai cỡ'], ['按右上「設定」，再按「標籤紙、試印」，換長邊或短邊，再按「試印一張」。看過沒問題按「印對了」。試印的標籤不要貼到箱子上。', 'Bấm "Cài đặt" ở góc trên bên phải, bấm "Giấy tem, in thử", đổi cạnh dài hoặc cạnh ngắn, rồi bấm "In thử một tem". Kiểm tra đúng thì bấm "In đúng rồi". Không dán tem in thử lên thùng.']],
     [['印歪、邊線被切掉', 'Tem lệch, mất viền'], ['按「印歪了，調一下」，用箭頭移，好了按「儲存」。', 'Bấm "Tem lệch, chỉnh lại", dùng mũi tên để dịch, xong bấm "Lưu".']],
     [['沒有網路', 'Mất mạng'], ['照常印。有網路後會自己上傳。這時不要清除瀏覽器資料。', 'Vẫn in bình thường. Có mạng lại sẽ tự gửi. Lúc này không xóa dữ liệu trình duyệt.']],
     [['出現紅色警告：同一個機台號', 'Hiện cảnh báo đỏ: trùng mã máy'], ['先停印，找負責的人處理。', 'Dừng in, báo người phụ trách.']]
@@ -34,7 +34,7 @@
       <img src="img/help-${dept}-${L}.webp" alt="${w(['圖上的號碼就是上面的步驟', 'Số trên hình là các bước ở trên'])}">
       <h3>${w(['出狀況時', 'Khi có sự cố'])}</h3>
       <div class="two"><table>${TROUBLE(dept).map(([a, b]) => `<tr><th>${w(a)}</th><td>${w(b)}</td></tr>`).join('')}</table>
-      <img src="img/help-paper-${L}.webp" alt="${w(['印出來不對？', 'In ra không đúng?'])}"></div></div>`;
+      <img src="img/help-paper-${L}.webp" alt="${w(['標籤紙、試印', 'Giấy tem, in thử'])}"></div></div>`;
   }
   root.Help = { html };
 })(self);

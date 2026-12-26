@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Linux 安裝步驟 Cài trên Linux</title>
+<style>body{font:17px/1.6 Arial,"Microsoft JhengHei","Noto Sans CJK TC",sans-serif;color:#18213f;background:#e8ebf3;margin:0}main{max-width:820px;margin:0 auto;padding:24px 18px 60px}h1{font-size:26px;margin:0 0 14px}h2{font-size:19px;margin:26px 0 8px}ol{background:#fff;border-radius:10px;padding:16px 20px 16px 44px;margin:0}li{margin:0 0 14px}li:last-child{margin:0}.v{display:block;color:#4a5578}code{display:block;background:#18213f;color:#fff;border-radius:7px;padding:10px 12px;margin:6px 0;font-size:15px;overflow-wrap:anywhere}</style></head><body><main>
+<h1>Linux 電腦裝「標籤列印」<span class="v">Cài "In tem" trên máy Linux</span></h1>
+<ol>
+<li>如果這台已經用平常的 Chrome 印過標籤，先開那個網頁，確認右上角寫「已同步」。<span class="v">Nếu máy này đã in tem bằng Chrome thường, hãy mở trang đó và xem góc trên bên phải đã ghi "Đã đồng bộ".</span></li>
+<li>標籤機接好、開機，在系統的印表機設定加好。紙張選寬 102 × 高 62 mm，標籤紙有間隙。<span class="v">Nối và bật máy in tem, thêm máy in trong cài đặt hệ thống. Chọn giấy rộng 102 × cao 62 mm, loại tem có khe hở.</span></li>
+<li>打開「終端機」，貼上這行，按 Enter，選標籤機的號碼。<span class="v">Mở "Terminal", dán dòng này, bấm Enter, chọn số của máy in tem.</span><code>bash &lt;(curl -fsSL https://stevetai0314-dot.github.io/label-print/linux/install.sh)</code></li>
+<li>點桌面的「標籤列印 In tem」。第一次會問設定，把設定連結貼到 Google Sheets 那一格，按「讀取資料」，再按「存好，開始使用」。<span class="v">Mở "標籤列印 In tem" trên màn hình. Lần đầu sẽ hỏi cài đặt: dán link cài đặt vào ô Google Sheets, bấm "Tải dữ liệu", rồi "Lưu và bắt đầu".</span></li>
+<li>到「設定」→「標籤紙、試印」，按「試印一張」。框完整、兩支尺都是 5 公分、沒有多的字，按「印對了」。<span class="v">Vào "Cài đặt" → "Giấy tem, in thử", bấm "In thử một tem". Đủ khung, hai thước đều 5 cm, không có chữ thừa thì bấm "In đúng rồi".</span></li>
+</ol>
+<h2>還是不對 / Vẫn không đúng</h2>
+<ol>
+<li>印到別台印表機：重跑第 3 步，重新選號碼。<span class="v">In ra máy khác: làm lại bước 3 và chọn lại số.</span></li>
+<li>跳過標籤或印的位置一直跑：標籤機做一次標籤紙校正。<span class="v">Bị nhảy tem hoặc lệch dần: hiệu chỉnh giấy tem trên máy in.</span></li>
+<li>有 External fonts 這行字：從系統的印表機設定印測試頁。測試頁也有，就是驅動或標籤機的設定，要換驅動試。<span class="v">Có dòng External fonts: in trang thử từ cài đặt máy in của hệ thống. Nếu trang thử cũng có thì do driver hoặc cài đặt máy in, hãy thử driver khác.</span></li>
+<li>不要刪個人資料夾裡的 label-print-data，還沒上傳的紀錄在裡面。<span class="v">Không xóa thư mục label-print-data trong thư mục cá nhân, bên trong có dữ liệu chưa gửi.</span></li>
+</ol></main></body></html>

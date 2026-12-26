@@ -62,7 +62,7 @@ test('倉庫改標籤', { timeout: 80000 }, async t => {
         const n = await p.evaluate(() => window.prints); await click(p, '[data-a4]'); await prints(p, n + 1); A.deepEqual(await pages(`help-${dept}-${l}.pdf`), [595], dept + l);
       }
       await p.evaluate(async () => { const s = await openStore(); await s.set('cfg', { ...await s.get('cfg'), dept: 'wh' }); }); await click(p, '[data-l="0"]'); await p.reload(); await p.waitForSelector('body[data-ready]');
-      await click(p, '#helpb'); await click(p, '[data-a4]'); await prints(p, 1); await click(p, '[data-try]'); await prints(p, 2); A.deepEqual(await pages('after-help.pdf'), [176]);
+      await click(p, '#helpb'); await click(p, '[data-a4]'); await prints(p, 1); await T.tryOne(p); A.deepEqual(await pages('after-help.pdf'), [289]);
     });
     await t.test('設定裡可以拿到兩條連結', async () => {
       await click(p, '#cfgb'); await click(p, '[data-link=slit]'); A.equal(await p.$eval('#lk', e => e.value), `${T.url}#api=${encodeURIComponent(T.apiUrl)}&dept=slit`); await p.screenshot({ path: __dirname + '/out/setup.png' }); await click(p, '#dlg [data-x]');
