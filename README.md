@@ -44,4 +44,8 @@
 
 `npm install` 後執行 `npm test`（要有 Chrome）。
 
-Linux 的 Chrome 選不到標籤紙尺寸時：`wget -qO- https://stevetai0314-dot.github.io/label-print/linux/paper.sh | bash`（把 102×62 mm 加進標籤機設定並設成預設，先備份原設定）。
+拿掉第二台 Linux 裡印錯的「TEM 102x62mm」，複製下面這行：
+
+```
+wget -qO- https://stevetai0314-dot.github.io/label-print/linux/undo.sh | bash -s MAYINTEMTSC
+```
