@@ -5,7 +5,7 @@ test('待印清單', { timeout: 80000 }, async t => {
   try {
     p = await T.open(); await T.setup(p); await p.waitForSelector(row(K));
     await t.test('列出內銷 4 筆，可以搜尋', async () => {
-      A.equal(await n(), 4); A.equal(await txt(p, '#pc'), '4'); A.match(await txt(p, row(K)), /10 × 3 ＋ 3 r/); A.match(await txt(p, row('2026-12-23 09:00:00#2')), /5 r/); A.doesNotMatch(await txt(p, '#pl'), /差/); await val(p, '#pq', '50b tran'); A.equal(await n(), 1); await val(p, '#pq', '107m'); A.equal(await n(), 1); await val(p, '#pq', ''); A.equal(await n(), 4);
+      A.equal(await n(), 4); A.equal(await txt(p, '#pc'), '5'); A.deepEqual(await p.$$eval('#kf button', e => e.map(b => b.textContent)), ['全部 5', '內銷 4', '外銷 1']); A.match(await txt(p, row(K)), /10 × 3 ＋ 3 r/); A.match(await txt(p, row('2026-12-23 09:00:00#2')), /5 r/); A.doesNotMatch(await txt(p, '#pl'), /差/); await val(p, '#pq', '50b tran'); A.equal(await n(), 1); await val(p, '#pq', '107m'); A.equal(await n(), 1); await val(p, '#pq', ''); A.equal(await n(), 4);
     });
     await t.test('點一筆：全部帶入，料號不自動選', async () => {
       await click(p, row(K)); A.equal(await txt(p, '#so'), '1234'); A.equal(await txt(p, '#sl'), '27.5 yd'); A.deepEqual(await p.evaluate(() => ['qty', 'cnt', 'loose', 'part'].map(i => document.getElementById(i).value)), ['10', '3', '3', '']); A.match(await txt(p, '#print'), /還缺：規格/); A.match(await txt(p, '#from'), /Trần Văn/);
@@ -18,7 +18,7 @@ test('待印清單', { timeout: 80000 }, async t => {
       A.deepEqual((await readSheets(p)).map(s => s.qr[0].split(';').slice(0, 7).join(';')), ['C0500B1NNN1;D000;1;27.5;1;10;K=1234', 'C0500B1NNN1;D000;1;27.5;1;3;K=1234']);
     });
     await t.test('印完就從待印移到印過的，搜尋時會提示；補印號碼不變；要印新的才給新號', async () => {
-      const mark = async () => { A.equal(await txt(p, '#pc'), '3'); A.equal(await n(), 3); A.equal(await p.$(row(K)), null); A.equal(await p.$eval('#rl .r [data-dn]', e => e.dataset.dn), K); A.equal(await p.$$eval('#rl .r', e => e.length), 1, '同一筆不能列兩次'); A.match(await txt(p, '#rl .r'), /10 × 3 ＋ 3 r[\s\S]*CZ[\s\S]*應該印過了/); };
+      const mark = async () => { A.equal(await txt(p, '#pc'), '4'); A.equal(await n(), 3); A.equal(await p.$(row(K)), null); A.equal(await p.$eval('#rl .r [data-dn]', e => e.dataset.dn), K); A.equal(await p.$$eval('#rl .r', e => e.length), 1, '同一筆不能列兩次'); A.match(await txt(p, '#rl .r'), /10 × 3 ＋ 3 r[\s\S]*CZ[\s\S]*應該印過了/); };
       await mark(); await val(p, '#pq', '50b 1234'); A.equal(await n(), 0); A.match(await txt(p, '#ph'), /印過的有 1 筆：50B 1234.*CZ/); await p.screenshot({ path: __dirname + '/out/hint.png' }); await click(p, '#ph [data-tab]'); A.equal(await p.$eval('#pend', e => e.hidden), true); A.equal(await p.$eval('#rl', e => e.hidden), false); await p.screenshot({ path: __dirname + '/out/printed.png' }); await val(p, '#pq', '999'); A.match(await txt(p, '#rl'), /找不到/); await val(p, '#pq', ''); A.equal(await p.$eval('#ph', e => e.hidden), true); await click(p, '.tabs [data-tab=pend]'); await p.reload(); await p.waitForSelector('body[data-ready]'); await sync(); await mark();
       const did = `[data-dn="${K}"]`, nx = await txt(p, '#nx'); await click(p, did); await p.waitForSelector('[data-old]'); await p.screenshot({ path: __dirname + '/out/printed-ask.png' }); A.match(await txt(p, '#dlg'), /CZ 在 .*按過列印/); A.equal(await p.$$eval('[data-old]', e => e.length), 2); A.equal(await p.$eval('#from', e => e.hidden), true);
       await click(p, '[data-old="0"]'); await p.waitForSelector('#go'); await p.$$eval('#dlg [data-n]', e => e.forEach(b => b.classList.contains('on') || b.click())); await click(p, '#go'); await p.waitForFunction(() => window.prints == 1); A.equal((await readSheets(p))[0].qr[0].split(';').at(-2), 'CZ37001'); A.equal(await txt(p, '#nx'), nx); await sync(); await mark();
@@ -28,6 +28,13 @@ test('待印清單', { timeout: 80000 }, async t => {
       const c = await T.open(await T.br.createBrowserContext()); await T.setup(c, 'CY', '1'); await c.waitForSelector(`[data-dn="${K}"]`); await click(c, `[data-dn="${K}"]`); await c.waitForSelector('[data-new]'); A.match(await txt(c, '#dlg'), /請到機台 CZ/); A.equal(await c.$('[data-old]'), null); await c.browserContext().close(); await p.bringToFront();
     });
     await t.test('印完再印別的，不會扣到入庫', async () => { await val(p, '#qty', '7'); await go(p); await sync(); A.equal(T.gas.rows('列印紀錄2026').at(-1)[22] || '', ''); });
+    await t.test('外銷：整筆一張、總數、備註寫算式；印完算式不留給下一張', async () => {
+      const X = '2026-12-23 08:00:00#1'; await click(p, '.tabs [data-tab=pend]'); A.equal(await p.$(row(X)), null); await click(p, '[data-kind=ex]'); A.equal(await n(), 1); A.equal(await txt(p, '#pl .r.ex .tag'), '外銷');
+      const f = () => p.evaluate(() => ['qty', 'cnt', 'loose', 'remark'].map(i => document.getElementById(i).value)); await click(p, row(X)); A.deepEqual(await f(), ['33', '1', '', '10*3+3=33']); A.match(await txt(p, '#qs'), /整筆印一張/);
+      await val(p, '#qty', '20'); A.deepEqual(await f(), ['20', '1', '', '']); await click(p, row(X)); await click(p, '[data-sg=C0500B1NNN1]'); A.match(await txt(p, '#print'), /列印 1 張/); await p.screenshot({ path: __dirname + '/out/export.png' });
+      await go(p); const s = await readSheets(p); A.equal(s.length, 1); A.match(s[0].qr[0], /^C0500B1NNN1;A170;1;27\.5;1;33;1;;;CZ\d+;$/); A.match(s[0].text, /10\*3\+3=33/); A.deepEqual(s[0].over, []); A.deepEqual(await f(), ['', '1', '', '']);
+      await sync(); A.equal(await n(), 0); A.match(await txt(p, '#pm'), /外銷沒有要印的/); A.equal(await p.$eval(`#rl [data-dn="${X}"]`, e => e.parentNode.className), 'r ex'); await click(p, '[data-kind=all]'); A.equal(await n(), 3); await click(p, '[data-kind=in]'); A.equal(await n(), 3);
+    });
     await t.test('同步後內容沒變就不重畫，按到一半不會落空', async () => {
       await p.evaluate(() => { window.keep = [...document.querySelectorAll('#pl button, #rl button')]; }); await sync(); await sync(); await new Promise(r => setTimeout(r, 300));
       A.ok(await p.evaluate(() => window.keep.length > 4 && window.keep.every(b => b.isConnected)));

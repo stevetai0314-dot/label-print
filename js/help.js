@@ -2,10 +2,10 @@
 (function (root) {
   const STEPS = {
     slit: [
-      ['入庫登記完，到左邊「待印」點那一筆。', 'Nhập kho xong, vào "Chờ in" bên trái và bấm dòng đó.'],
+      ['入庫登記完，到左邊「待印」點那一筆。黃色是「內銷」，一箱一張；紫色是「外銷」，整筆一張，看到貨才印。', 'Nhập kho xong, vào "Chờ in" bên trái và bấm dòng đó. Vàng là "Nhập kho", mỗi thùng một tem; tím là "Xuất khẩu", cả phiếu một tem, thấy hàng mới in.'],
       ['點選料號。不確定就先問需求人，不要猜。', 'Bấm chọn mã hàng. Không chắc thì hỏi người yêu cầu, không đoán.'],
       ['看右邊的標籤對不對：規格、顏色、卷長、數量。對了就按「列印」。', 'Xem tem bên phải có đúng không: quy cách, màu, độ dài, số lượng. Đúng rồi thì bấm "In".'],
-      ['貼到箱子上。一箱貼一張。', 'Dán lên thùng. Mỗi thùng một tem.']
+      ['貼到箱子上。內銷一箱貼一張；外銷一筆貼一張，同一筆的箱子放在一起。', 'Dán lên thùng. Hàng nhập kho mỗi thùng một tem; hàng xuất khẩu mỗi phiếu một tem, để các thùng cùng phiếu gần nhau.']
     ],
     wh: [
       ['選規格、顏色、卷長，填數量。', 'Chọn quy cách, màu, độ dài, nhập số lượng.'],

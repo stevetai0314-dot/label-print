@@ -127,7 +127,7 @@
     $$('[data-q2]').forEach(i => i.placeholder = nd() > 1 || s.df.some(d => d[1]) ? (g > 0 ? t('left') + g : t('qty')) : t('whole'));
     const big = isInt(s.qty) && isInt(s.loose) && +s.loose >= +s.qty, qs = $('#qs');
     qs.className = 'n' + (big ? ' warn' : '');
-    qs.textContent = big ? t('big') : isInt(s.qty) && n > 1 ? `${qtyLine(s)}　＝　${n}${t('sheets')}，${t('tot')}${s.qty * s.cnt + (+s.loose || 0)}${unit(s)}` : t('each');
+    qs.textContent = big ? t('big') : isInt(s.qty) && n > 1 ? `${qtyLine(s)}　＝　${n}${t('sheets')}，${t('tot')}${s.qty * s.cnt + (+s.loose || 0)}${unit(s)}` : t(link?.ex ? 'eachx' : 'each');
   }
   function ago() {
     const m = Math.max(0, Math.floor((Date.now() - syncAt) / 6e4));
@@ -213,6 +213,8 @@
   }
 
   /* ---------- 待印（內銷倉的入庫紀錄） ---------- */
+  let kind = 'in'; // 打開先看內銷；in 內銷、ex 外銷、all 全部
+  const tag = r => `<span class="tag">${t(r.ex ? 'kex' : 'kin')}</span>`, side = r => r.ex ? 'ex' : 'in';
   const SHOW = 100, skipped = new Set(); // 按了「不用印」的留在畫面上，按錯可以復原
   const nice = c => FULL[c] || c, num = x => +x || 0;
   const rowQty = r => (num(r.per) * num(r.box) ? `${r.per} × ${r.box}` : '') + (num(r.rem) ? `${num(r.per) * num(r.box) ? ' ＋ ' : ''}${r.rem}` : '') + ' r';
@@ -230,14 +232,16 @@
   const rowName = r => esc(r.spec) + (r.type && r.type != 'NY' ? ' ' + esc(r.type) : '');
   function didCard(z) {
     const r = I.obj(z), all = I.done(z), n = all ? rowQty(r) : num(r.printed) ? r.printed + ' / ' + r.total + ' r' : '';
-    return `<div class="r"><button class="go" data-dn="${esc(r.key)}"><span class="big"><span>${rowName(r)}</span><span>${esc(nice(r.color))}</span></span>${esc(r.len)}　${esc(n)}<span class="who">${esc(r.staff)}</span></button><small><span>${esc(seenAt(r.at))}　${esc(r.by)}</span><span class="mk">✓ ${t(all ? 'maybe' : 'some')}</span></small></div>`;
+    return `<div class="r ${side(r)}"><button class="go" data-dn="${esc(r.key)}">${tag(r)}<span class="big"><span>${rowName(r)}</span><span>${esc(nice(r.color))}</span></span>${esc(r.len)}　${esc(n)}<span class="who">${esc(r.staff)}</span></button><small><span>${esc(seenAt(r.at))}　${esc(r.by)}</span><span class="mk">✓ ${t(all ? 'maybe' : 'some')}</span></small></div>`;
   }
   function paintPending() {
     const now = tab == 'rl' || wh() ? 'rl' : 'pend';
     $('#pq').hidden = wh(); $('.tabs [data-tab=rl]').textContent = t(wh() ? 'rec2' : 'did');
     $$('.tabs [data-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tab == now); b.hidden = wh() && b.dataset.tab == 'pend'; }); ['pend', 'rl'].forEach(k => $('#' + k).hidden = k != now);
-    const all = openRows(), qs = words();
-    const hit = all.filter(r => found(rowText(r), qs)).reverse();
+    const all = openRows(), qs = words(), isKind = (r, k) => k == 'all' || (k == 'ex') == !!r[17];
+    const match = all.filter(r => found(rowText(r), qs)), hit = match.filter(r => isKind(r, kind)).reverse();
+    // 數字是找到的筆數，這一種沒有時，看得到另一種有沒有
+    $('#kf').hidden = !pend?.rows; setHtml($('#kf'), [['all', 'kall'], ['in', 'kin'], ['ex', 'kex']].map(([k, w]) => `<button data-kind="${k}" class="${k == kind ? 'on' : ''}">${t(w)} <b>${match.filter(r => isKind(r, k) && !skipped.has(r[0])).length}</b></button>`).join(''));
     const top = r => qs.some(q => nrm(r[2]).startsWith(q)) ? 0 : 1; // 找 50B 時，150B 排後面
     hit.sort((a, b) => top(a) - top(b));
     $('#pc').textContent = pend?.rows ? all.filter(r => !skipped.has(r[0])).length : '';
@@ -245,11 +249,11 @@
     const did = qs.length ? printedRows().filter(r => I.done(r) && found(rowText(r), qs)).sort((a, b) => a[15] < b[15] ? 1 : -1) : [];
     $('#ph').hidden = !did.length;
     setHtml($('#ph'), did.length ? t('hint', did.length) + did.slice(0, 3).map(z => { const r = I.obj(z); return `<b>${rowName(r)} ${esc(nice(r.color))}　${esc(seenAt(r.at))}　${esc(r.by)}</b>`; }).join('') + `<button data-tab="rl">${t('hintgo')}</button>` : '');
-    const m = [!pend ? '' : pend.old ? t('pold') : pend.err ? t('perr') + pend.err : !pend.rows ? t('pno') : !all.length ? t('pnone') : !hit.length ? t('none2') : hit.length > SHOW ? t('pcap', SHOW, hit.length) : '', pend?.more ? t('pmore') : '', pend?.at ? t('pat') + pend.at.slice(11, 16) : ''].filter(Boolean);
+    const m = [!pend ? '' : pend.old ? t('pold') : pend.err ? t('perr') + pend.err : !pend.rows ? t('pno') : kind != 'in' && all.length && all.every(r => r.length < 18) ? t('pold') : !all.some(r => isKind(r, kind)) ? t({ in: 'pnone', ex: 'pnonex', all: 'pnonea' }[kind]) : !hit.length ? t('none2') : hit.length > SHOW ? t('pcap', SHOW, hit.length) : '', pend?.more ? t('pmore') : '', pend?.at ? t('pat') + pend.at.slice(11, 16) : ''].filter(Boolean);
     $('#pm').textContent = m.join('　');
     setHtml($('#pl'), hit.slice(0, SHOW).map(z => {
       const r = I.obj(z), sk = skipped.has(r.key), part = r.at && !sk;
-      return `<div class="r ${link?.key == r.key ? 'on' : ''} ${sk ? 'sk' : ''}"><button class="go" data-p="${esc(r.key)}" ${sk ? 'disabled' : ''}><span class="big"><span>${esc(r.spec)}${r.type && r.type != 'NY' ? ' ' + esc(r.type) : ''}</span><span>${esc(nice(r.color))}</span></span>${esc(r.len)}　${esc(rowQty(todo(z, r)))}<span class="who">${esc(r.staff)}</span></button>${part ? `<small><span class="mk">✓ ${t('some')}　${esc(seenAt(r.at))}　${esc(r.by)}</span></small>` : ''}<small><span>${esc(seenAt(r.key))}　${esc(r.grade)}</span><button data-sk="${esc(r.key)}" ${sk ? 'data-un="1"' : ''}>${t(sk ? 'undoSkip' : 'skip')}</button></small></div>`;
+      return `<div class="r ${side(r)} ${link?.key == r.key ? 'on' : ''} ${sk ? 'sk' : ''}"><button class="go" data-p="${esc(r.key)}" ${sk ? 'disabled' : ''}>${tag(r)}<span class="big"><span>${esc(r.spec)}${r.type && r.type != 'NY' ? ' ' + esc(r.type) : ''}</span><span>${esc(nice(r.color))}</span></span>${esc(r.len)}　${esc(rowQty(todo(z, r)))}<span class="who">${esc(r.staff)}</span></button>${part ? `<small><span class="mk">✓ ${t('some')}　${esc(seenAt(r.at))}　${esc(r.by)}</span></small>` : ''}<small><span>${esc(seenAt(r.key))}　${esc(r.grade)}</span><button data-sk="${esc(r.key)}" ${sk ? 'data-un="1"' : ''}>${t(sk ? 'undoSkip' : 'skip')}</button></small></div>`;
     }).join(''));
   }
   $('#pq').addEventListener('input', () => { paintPending(); paintRecent(); });
@@ -267,8 +271,8 @@
     const z = [...openRows(), ...printedRows()].find(r => r[0] == key); if (!z) return;
     const r = I.obj(z), todoN = I.done(z) ? +r.total || 0 : I.left(z), c = I.parseColor(r.color, GEN, KS), l = I.parseLen(r.len), why = I.parseReason(r.reason, r.grade, DEF.map(d => d[0]));
     const df = blank().df; if (why) df[0] = [why, ''];
-    load({ ...blank(), color: c.color, k: c.k, ...l, cls: I.GRADE[r.grade] || '', ...I.boxesFor(todoN, num(r.per), num(r.box)), df });
-    link = { ...r, left: todoN, c, l, sug: I.suggest({ ...r, color: c.color, special: c.color == 'D000' }, IDX.map(x => ({ m: x.m, combos: P[x.m].combos }))) };
+    load({ ...blank(), color: c.color, k: c.k, ...l, cls: I.GRADE[r.grade] || '', ...(r.ex ? I.oneLabel : I.boxesFor)(todoN, num(r.per), num(r.box)), df });
+    link = { ...r, sum: r.ex ? s.remark : '', left: todoN, c, l, sug: I.suggest({ ...r, color: c.color, special: c.color == 'D000' }, IDX.map(x => ({ m: x.m, combos: P[x.m].combos }))) };
     link.last = learnedFor(I.specKey(r)); if (!P[link.last] || !I.fits(r, link.last)) link.last = ''; // 停用的、無邊的、高緯密對不上的不建議
     if (link.last) link.sug = [link.last, ...link.sug.filter(m => m != link.last)];
     if (c.isNew) $('#k').value = r.color;
@@ -276,6 +280,7 @@
   }
   function paintFrom() {
     const b = $('#from'); b.hidden = !link; if (!link) { b.replaceChildren(); b.dataset.h = ''; return; }
+    b.className = side(link);
     const now = isInt(s.qty) && s.un != 4 ? I.rolls({ o: { ...s, loose: isInt(s.loose) ? s.loose : '' } }) : 0, d = link.left - now;
     const diff = s.color != link.c.color || (!link.c.isNew && s.k != link.c.k) || (link.l.len && (+s.len != +link.l.len || s.un != link.l.un));
     const h = `<div class="hd"><div><b>${t('fromh')} ${esc(seenAt(link.key))}</b>　${esc([link.spec, link.type, nice(link.color), link.grade, link.len].join('　'))}　${esc(rowQty(link))}<div class="n" style="margin:0">${esc([link.staff, link.note, link.reason && t('reason') + link.reason].filter(Boolean).join('　｜　'))}</div></div><button class="s" data-ul>${t('unlink')}</button></div>
@@ -472,7 +477,7 @@
       const done = await db.commitPrints((jobs || [structuredClone(s)]).flatMap(E.perDefect).map(o => ({ o: { ...o, inch: P[o.met]?.inch || '' }, src: link ? link.key : '', count: E.labelCount(o), spec: spec(o.met), date, time })));
       cfg = await db.get('cfg');
       await sendToPrinter(done.flatMap(r => E.boxes(r.o).flatMap((q, i) => sheet(r.o, q, r.machine + (r.from + i), date))));
-      load({ ...s, qty: '', cnt: 1, loose: '', df: blank().df }); toast(t('keep')); $('#qty').focus();
+      load({ ...s, remark: link?.sum && s.remark == link.sum ? '' : s.remark /* 算式只屬於這一筆 */, qty: '', cnt: 1, loose: '', df: blank().df }); toast(t('keep')); $('#qty').focus();
     } catch (e) { toast(why(e)); }
     finally { printing = false; }
     await refresh(); sync();
@@ -659,6 +664,7 @@
     const d = b.dataset;
     if (b.closest('#tuner')) return tuner(d);
     if (d.tab) { tab = d.tab; paintPending(); paintRecent(); await db.set('tab', tab); if (tab == 'pend') sync(); }
+    else if (d.kind) { kind = d.kind; paintPending(); $('#rec').scrollTop = 0; }
     else if (d.p) fromIntake(d.p);
     else if (d.dn) askDone(d.dn);
     else if (d.sk) { await db.enqueue({ type: d.un ? 'unskip' : 'skip', src: d.sk, time: stamp() }); if (d.un) skipped.delete(d.sk); else { skipped.add(d.sk); if (link?.key == d.sk) load(blank()); } await refresh(); sync(); }
@@ -680,7 +686,9 @@
   });
   $('#form').addEventListener('focusin', e => { const f = e.target.closest('[data-c]'); at = e.target.id == 'loose' ? 'loose' : f ? f.dataset.c : ''; mark(); });
   const bind = (i, k) => i.oninput = () => { s[k] = i.value.trim(); live(); };
-  bind($('#qty'), 'qty'); bind($('#loose'), 'loose'); bind($('#remark'), 'remark');
+  bind($('#loose'), 'loose');
+  // 外銷改了數量，自動帶的算式就不對了，要拿掉
+  $('#qty').oninput = () => { s.qty = $('#qty').value.trim(); if (link?.sum && s.remark == link.sum && s.qty != link.left) $('#remark').value = s.remark = ''; live(); }; bind($('#remark'), 'remark');
   $('#lv').oninput = () => { const v = $('#lv').value.replace(',', '.').trim(); s.len = /^\d+(\.\d+)?$/.test(v) ? v : ''; live(); };
   $('#lv').onchange = paint; $('#lu').onchange = () => { s.un = +$('#lu').value; paint(); };
   const setN = (n, keep) => { s.cnt = Math.max(1, Math.min(200, n || 1)); if (!keep) $('#cnt').value = s.cnt; live(); };

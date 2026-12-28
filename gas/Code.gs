@@ -16,7 +16,7 @@ const TABS = {
 };
 const LOG_HEAD = ['編號', '時間', '種類', '機台', '料號', '標籤規格', '顏色', '色號', '品質', '卷長', '單位', '每箱數量', '箱數', '零頭', '備註', '瑕疵', '張數', '唯一碼起', '唯一碼訖', '說明', '裝置', '收到時間', '入庫編號', '部門', '位置'];
 const DEPT = { slit: '整理課', wh: '倉庫' };
-const INTAKE_TAB = '入庫紀錄', INTAKE_CUSTOMER = 'Nhập kho', INTAKE_ROWS = 3000; // 只列內銷倉
+const INTAKE_TAB = '入庫紀錄', INTAKE_CUSTOMER = 'Nhập kho', INTAKE_ROWS = 3000; // 客戶寫這個＝內銷，其他都算外銷
 const MAX_BATCH = 100;
 const DONE_DAYS = 3; // 印過的在待印清單上再留幾天，讓別人看得到
 
@@ -112,10 +112,10 @@ function pending_(ss) {
     if (!first) first = at;
     nth[at] = (nth[at] || 0) + 1;
     if (start > 2 && at === first) return; // 這一秒可能被切掉一半，編號會錯
-    if (at.slice(0, 10) < from || r[10].trim() !== INTAKE_CUSTOMER) return;
+    if (at.slice(0, 10) < from) return;
     const key = at + '#' + nth[at], total = n(r[9]) || n(r[6]) * n(r[7]) + n(r[8]), got = done[key] || 0, m = mark[key] || ['', ''];
     if (skip[key] || (total - got <= 0 && !(m[0] >= keep))) return;
-    out.push([key, r[1], r[2], r[3], r[4], r[5], n(r[6]), n(r[7]), n(r[8]), total, r[11], r[12], r[14], got, 0, m[0], m[1]]);
+    out.push([key, r[1], r[2], r[3], r[4], r[5], n(r[6]), n(r[7]), n(r[8]), total, r[11], r[12], r[14], got, 0, m[0], m[1], r[10].trim() === INTAKE_CUSTOMER ? 0 : 1]);
   });
   return { ok: true, pend: out, more: start > 2 && first.slice(0, 10) >= from };
 }
