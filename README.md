@@ -44,8 +44,8 @@
 
 `npm install` 後執行 `npm test`（要有 Chrome）。
 
-拿掉第二台 Linux 裡印錯的「TEM 102x62mm」，複製下面這行：
+Linux 的 Chrome，Paper size 沒有 Custom 時：關掉 Chrome，用平常開 Chrome 的帳號跑下面這行（不用 sudo，最後面不要漏字），再重開 Chrome。
 
 ```
-wget -qO- https://stevetai0314-dot.github.io/label-print/linux/undo.sh | bash -s MAYINTEMTSC
+lpoptions -p MAYINTEMTSC -o PageSize=Custom.102x62mm -o number-up=1
 ```
