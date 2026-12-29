@@ -10,7 +10,7 @@ const X = {
   linkn:['傳給同事，用要印標籤的電腦點開就會設好。連結裡有 Google 網址，不要傳到外面。','Gửi cho đồng nghiệp, mở trên máy in tem là xong. Link có địa chỉ Google, không gửi ra ngoài.'],
   copied:['連結已複製','Đã sao chép link'],
   rec2:['最近列印','Vừa in'],
-  pqh:['找規格、顏色、入庫人員','Tìm quy cách, màu, người nhập'],
+  pqh:['找規格、顏色、品檢人員','Tìm quy cách, màu, mã KCS'],
   kall:['全部','Tất cả'],
   kin:['內銷','Nhập kho'],
   kex:['外銷','Xuất khẩu'],

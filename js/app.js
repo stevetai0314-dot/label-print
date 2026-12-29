@@ -8,7 +8,7 @@
   const unit = o => o.un == 4 ? ' pcs' : ' r';
   const today = () => new Date().toLocaleDateString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit' });
   const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
-  const blank = () => ({ met: '', color: '', k: '', len: '', un: 0, cls: '1', qty: '', cnt: 1, loose: '', remark: '', df: ROWS.map(() => ['', '']) });
+  const blank = () => ({ met: '', color: '', k: '', len: '', un: 0, cls: '1', qty: '', cnt: 1, loose: '', remark: '', qc: '', df: ROWS.map(() => ['', '']) });
 
   const db = await openStore();
   let lang = +(await db.get('lang') || 0), cfg = await db.get('cfg'), lists = await db.get('lists'), tune = await db.get('tune') || {};
@@ -271,7 +271,7 @@
     const z = [...openRows(), ...printedRows()].find(r => r[0] == key); if (!z) return;
     const r = I.obj(z), todoN = I.done(z) ? +r.total || 0 : I.left(z), c = I.parseColor(r.color, GEN, KS), l = I.parseLen(r.len), why = I.parseReason(r.reason, r.grade, DEF.map(d => d[0]));
     const df = blank().df; if (why) df[0] = [why, ''];
-    load({ ...blank(), color: c.color, k: c.k, ...l, cls: I.GRADE[r.grade] || '', ...(r.ex ? I.oneLabel : I.boxesFor)(todoN, num(r.per), num(r.box)), df });
+    load({ ...blank(), color: c.color, k: c.k, ...l, cls: I.GRADE[r.grade] || '', ...(r.ex ? I.oneLabel : I.boxesFor)(todoN, num(r.per), num(r.box)), df, qc: I.parseQc(r.staff) });
     link = { ...r, sum: r.ex ? s.remark : '', left: todoN, c, l, sug: I.suggest({ ...r, color: c.color, special: c.color == 'D000' }, IDX.map(x => ({ m: x.m, combos: P[x.m].combos }))) };
     link.last = learnedFor(I.specKey(r)); if (!P[link.last] || !I.fits(r, link.last)) link.last = ''; // 停用的、無邊的、高緯密對不上的不建議
     if (link.last) link.sug = [link.last, ...link.sug.filter(m => m != link.last)];
@@ -477,7 +477,7 @@
       const done = await db.commitPrints((jobs || [structuredClone(s)]).flatMap(E.perDefect).map(o => ({ o: { ...o, inch: P[o.met]?.inch || '' }, src: link ? link.key : '', count: E.labelCount(o), spec: spec(o.met), date, time })));
       cfg = await db.get('cfg');
       await sendToPrinter(done.flatMap(r => E.boxes(r.o).flatMap((q, i) => sheet(r.o, q, r.machine + (r.from + i), date))));
-      load({ ...s, remark: link?.sum && s.remark == link.sum ? '' : s.remark /* 算式只屬於這一筆 */, qty: '', cnt: 1, loose: '', df: blank().df }); toast(t('keep')); $('#qty').focus();
+      load({ ...s, remark: link?.sum && s.remark == link.sum ? '' : s.remark /* 算式只屬於這一筆 */, qc: '' /* 品檢也是 */, qty: '', cnt: 1, loose: '', df: blank().df }); toast(t('keep')); $('#qty').focus();
     } catch (e) { toast(why(e)); }
     finally { printing = false; }
     await refresh(); sync();
@@ -672,13 +672,13 @@
     else if (d.fk) { if (flt[d.fk] == d.fv) delete flt[d.fk]; else flt[d.fk] = d.fv; paintFilter(); }
     else if ('fr' in d) { s.met = ''; $('#part').value = ''; paint(); }
     else if (d.nk) addColor(d.nk);
-    else if ('ul' in d) { link = null; paint(); }
+    else if ('ul' in d) { link = null; s.qc = ''; paint(); }
     else if (d.l) { lang = +d.l; await db.set('lang', lang); paint(); }
     else if (d.color) { s.color = d.color; if (d.color != 'D000') { s.k = ''; $('#k').value = ''; } setLen(); paint(); (d.color == 'D000' ? $('#k') : $('#qty')).focus(); }
     else if (d.len) { const [a, u] = d.len.split(','); s.len = a; s.un = +u; $('#lo').hidden = true; paint(); $('#qty').focus(); }
     else if ('lo' in d) { $('#lo').hidden = false; $('#lv').value = s.len; $('#lu').value = s.un || 1; s.un = +$('#lu').value; paint(); $('#lv').focus(); $('#lv').select(); }
     else if (d.cls) { s.cls = d.cls; paint(); $('#qty').focus(); }
-    else if (d.rec) { load(rec[d.rec].o); $('#qty').focus(); }
+    else if (d.rec) { load({ ...rec[d.rec].o, qc: '' }); $('#qty').focus(); }
     else if (d.re) reprint(rec[d.re]);
     else if (d.rm) { const [i, j] = d.rm.split(','), a = codesOf(i); a.splice(j, 1); s.df[i][0] = a.join('|'); paint(); $('#d' + i).focus(); }
     else if (d.f && !$('#tuner').hidden) { sel = d.k in { ...Object.fromEntries(TKEYS.map(k => [k, 1])) } ? d.k : 'all'; paintTuner(); }

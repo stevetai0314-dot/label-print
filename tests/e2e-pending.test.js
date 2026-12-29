@@ -35,6 +35,15 @@ test('待印清單', { timeout: 80000 }, async t => {
       await go(p); const s = await readSheets(p); A.equal(s.length, 1); A.match(s[0].qr[0], /^C0500B1NNN1;A170;1;27\.5;1;33;1;;;CZ\d+;$/); A.match(s[0].text, /10\*3\+3=33/); A.deepEqual(s[0].over, []); A.deepEqual(await f(), ['', '1', '', '']);
       await sync(); A.equal(await n(), 0); A.match(await txt(p, '#pm'), /外銷沒有要印的/); A.equal(await p.$eval(`#rl [data-dn="${X}"]`, e => e.parentNode.className), 'r ex'); await click(p, '[data-kind=all]'); A.equal(await n(), 3); await click(p, '[data-kind=in]'); A.equal(await n(), 3);
     });
+    await t.test('品檢號碼：從入庫帶進標籤，QR 不變；印完或取消對應就拿掉；舊的入庫人員不印', async () => {
+      const L = '27.5 YD (25M)', at = '2026-12-23 12:00:00', q = i => `${at}#${i}`, lab = () => p.$eval('#label', e => e.querySelector('[data-f=qc]')?.textContent ?? null);
+      T.gas.intake.push(rows.row(at, 'NY', '50B', 'A170', 'A1', L, 70, 3, 0, { staff: '00516' }), rows.row(at, 'NY', '50B', 'A170', 'A3', L, 70, 2, 8, { staff: '00623', cust: 'CUST-X', why: 'A2-AAA01-x' }), rows.row(at, 'NY', '50B', 'A170', 'A1', L, 5, 1, 0, { staff: 'Test 00516' }));
+      await sync(); await p.waitForSelector(row(q(1))); await click(p, row(q(3))); await click(p, '[data-sg=C0500B1NNN1]'); A.equal(await lab(), null);
+      await click(p, row(q(1))); await click(p, '[data-sg=C0500B1NNN1]'); A.equal(await lab(), 'QC 00516'); await click(p, '[data-ul]'); A.equal(await lab(), null);
+      await click(p, row(q(1))); await click(p, '[data-sg=C0500B1NNN1]'); await go(p); let s = await readSheets(p); A.equal(s.length, 3); for (const x of s) { A.match(x.text, /QC 00516/); A.match(x.qr[0], /^C0500B1NNN1;A170;1;27\.5;1;70;1;;;CZ\d+;$/); A.deepEqual(x.over, []); } A.equal(await lab(), null);
+      await click(p, '[data-kind=all]'); await click(p, row(q(2))); await click(p, '[data-sg=C0500B1NNN1]'); await go(p); s = await readSheets(p); A.equal(s.length, 1); A.match(s[0].text, /70\*2\+8=148[\s\S]*QC 00623/); A.match(s[0].qr[0], /;148;1;;;AAA01;148;CZ\d+;$/); A.equal(s[0].qr[0], s[0].qr[1]); A.deepEqual(s[0].over, []);
+      await sync(); for (const i of [1, 2]) T.gas.intake.pop(); T.gas.intake.pop(); await sync(); await click(p, '[data-kind=in]');
+    });
     await t.test('同步後內容沒變就不重畫，按到一半不會落空', async () => {
       await p.evaluate(() => { window.keep = [...document.querySelectorAll('#pl button, #rl button')]; }); await sync(); await sync(); await new Promise(r => setTimeout(r, 300));
       A.ok(await p.evaluate(() => window.keep.length > 4 && window.keep.every(b => b.isConnected)));

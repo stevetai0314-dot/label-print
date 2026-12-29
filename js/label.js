@@ -82,9 +82,16 @@
     const root = el('lb'), ds = E.defects(o), sg = ds.length == 1 ? o.df.findIndex(d => d[0]) : -1;
     let tight = false, q = null;
     if (opt.qr) { q = E.makeQR(qrcode, E.qrText(o, opt.qty, opt.code), 30); tight = !q; }
-    const lay = sg < 0 ? LAY : LAY.flatMap(c => c[0] != 'remark' ? [c] : o.remark ? [['def' + sg, 31, 67, 30, 15, 9], ['remark', 31, 82, 30, 11, 5]] : [['def' + sg, 31, 67, 30, 26, 9]]);
+    let lay = sg < 0 ? LAY : LAY.flatMap(c => c[0] != 'remark' ? [c] : o.remark ? [['def' + sg, 31, 67, 30, 15, 9], ['remark', 31, 82, 30, 11, 5]] : [['def' + sg, 31, 67, 30, 26, 9]]);
+    // 有品檢號碼才多這一格，固定在瑕疵那一塊的最下面
+    if (o.qc) lay = lay.flatMap(c => {
+      if (!/^(def|remark)/.test(c[0])) return [c];
+      const qc = ['qc', 31, 85, 30, 8, 5.5];
+      if (sg < 0 || !o.remark) return [[c[0], 31, 67, 30, 18, c[5]], qc];
+      return c[0] == 'remark' ? [['remark', 31, 79, 30, 6, 4], qc] : [[c[0], 31, 67, 30, 12, 9]];
+    });
     const ks = keys(lay), p = o.met ? E.parts(o.met) : null;
-    const V = { spec: o.met ? E.specText(o.met) : '', tape: o.met ? E.tapeText(o.met) : '', color: E.colorText(o) || '', cls: o.cls, inch: opt.inch || '', remark: o.remark, glue: p ? p.glue : '', date: opt.date, len: o.len ? (o.un == 4 ? o.len + ' mm' : o.len + ' ' + (E.UNIT[o.un] || '') + '/r') : '', qty: opt.qty ? qtyText(o, opt.qty) : '' };
+    const V = { spec: o.met ? E.specText(o.met) : '', tape: o.met ? E.tapeText(o.met) : '', color: E.colorText(o) || '', cls: o.cls, inch: opt.inch || '', remark: o.remark, qc: o.qc ? 'QC ' + o.qc : '', glue: p ? p.glue : '', date: opt.date, len: o.len ? (o.un == 4 ? o.len + ' mm' : o.len + ' ' + (E.UNIT[o.un] || '') + '/r') : '', qty: opt.qty ? qtyText(o, opt.qty) : '' };
     lay.forEach(([f, x, y, w, h, mx], i) => {
       const d = cell(f, x, y, w, h, opt.tune, ks[i]), df = ((opt.tune || {})[ks[i]] || {}).f || 0;
       if (f == 'color' && opt.white) d.classList.add('inv');

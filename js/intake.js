@@ -1,7 +1,7 @@
 // 入庫紀錄 → 標籤：看懂入庫的寫法、列建議料號、算還差幾卷。不碰畫面，測試共用。
 (function (root) {
   const E = root.Engine || require('./engine.js');
-  // 入庫一筆：[編號, 帶別, 規格, 顏色, 品質, 碼長, r/箱, 箱數, 餘數, 總捲數, 不良原因, 入庫人員, 內銷備註, 已印, 不用印, 最後印的時間, 哪台印的, 外銷]
+  // 入庫一筆：[編號, 帶別, 規格, 顏色, 品質, 碼長, r/箱, 箱數, 餘數, 總捲數, 不良原因, 品檢人員（12/29 以前是入庫人員）, 內銷備註, 已印, 不用印, 最後印的時間, 哪台印的, 外銷]
   const F = { key: 0, type: 1, spec: 2, color: 3, grade: 4, len: 5, per: 6, box: 7, rem: 8, total: 9, reason: 10, staff: 11, note: 12, printed: 13, at: 15, by: 16, ex: 17 };
   const obj = r => Object.fromEntries(Object.entries(F).map(([k, i]) => [k, r[i]]));
 
@@ -19,6 +19,8 @@
     const w = s.replace(/^A\d\s*-\s*/i, ''), same = codes.find(k => k.toUpperCase() == w.toUpperCase()); // 手打的 DAI VANG 也可以放進瑕疵清單
     return s && grade != 'A1' ? same || E.clean(w) : '';
   }
+  // 剛好 5 個數字才是品檢號碼；以前那欄寫的是入庫人員（姓名＋號碼），不能印成品檢
+  const parseQc = x => /^\d{5}$/.test(String(x || '').trim()) ? String(x).trim() : '';
   // 這次要印的卷數 → 每箱、箱數、零頭
   function boxesFor(left, per, box) {
     if (!(left > 0)) return { qty: '', cnt: 1, loose: '' };
@@ -91,6 +93,6 @@
   const left = r => (+r[F.total] || 0) - (+r[F.printed] || 0);
   // 照數量看已經印完。只代表按過列印，標籤機有沒有印出來不知道
   const done = r => !!r[F.at] && left(r) <= 0;
-  const api = { done, obj, specKey, fits, parseLen, parseReason, boxesFor, oneLabel, parseColor, suggest, applyQueue, rolls, left, GRADE };
+  const api = { done, obj, specKey, fits, parseLen, parseReason, parseQc, boxesFor, oneLabel, parseColor, suggest, applyQueue, rolls, left, GRADE };
   if (typeof module == 'object' && module.exports) module.exports = api; else root.Intake = api;
 })(typeof self != 'undefined' ? self : this);
